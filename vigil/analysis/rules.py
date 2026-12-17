@@ -94,7 +94,7 @@ _R = [
          "because DNS usually passes firewalls."),
     Rule("NET-RAW-IP", "Talks to a hard-coded IP address", "network", Stage.exfiltration, S.high, S.medium, S.low,
          "Connecting to a literal IP address instead of a domain is typical of command-and-control servers."),
-    Rule("NET-IOC", "Contacts a known exfiltration endpoint", "network", Stage.exfiltration, S.critical, S.critical, S.high,
+    Rule("NET-IOC", "Contacts a known exfiltration endpoint", "network", Stage.exfiltration, S.critical, S.critical, S.medium,
          "References a service that attackers commonly use to receive stolen data (request catchers, chat webhooks, tunnels, paste sites)."),
     Rule("NET-DOWNLOAD-EXEC", "Downloads and runs code", "network", Stage.execution, S.critical, S.critical, S.high,
          "Fetches code or a binary from the internet and executes it, so the real payload never appears in the package."),

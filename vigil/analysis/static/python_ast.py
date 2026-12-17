@@ -494,7 +494,9 @@ class PythonAnalyzer:
             if ex:
                 self.hit("EXFIL-FLOW", call, 0.9, labels=ex, target="DNS query",
                          title="Smuggles data out through DNS lookups")
-            else:
+            elif _built_string(call.args[0]):
+                # only a hostname *assembled* here (f-string, +, %, .format, .join) looks like DNS tunnelling;
+                # resolving a host passed in by the caller is what every network library does
                 self.hit("NET-DNS", call, 0.55, target=q)
 
         # environment
@@ -653,6 +655,15 @@ class PythonAnalyzer:
         for rule, m in P.string_indicators(text):
             if rule not in ("PERSIST", "COLLECT-SECRET-FILE"):
                 self.col.hit(rule, ctx, self.path, None, None, 0.55, target=m)
+
+
+def _built_string(node: ast.AST) -> bool:
+    """Is this expression a string assembled from parts (f-string, concatenation, %-format, .format, .join)?"""
+    if isinstance(node, ast.JoinedStr):
+        return True
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)):
+        return True
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("format", "join")
 
 
 def analyze(path: str, src: str, context: str, col: Collector, depth: int = 0) -> PythonAnalyzer:

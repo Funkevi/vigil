@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import posixpath
+import ast
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -314,11 +315,21 @@ class StaticEngine:
         if not code_lines:
             return
         joined = "\n".join(code_lines)
-        imported = set(re.findall(r"\bimport\s+([\w.]+)", joined)) | set(re.findall(r"__import__\(\s*['\"]([\w.]+)['\"]", joined))
+        # "import sys; exec('<literal code>')" (coverage, some editable installs): judge the literal code itself
+        check = joined
+        lit = re.fullmatch(r"\s*import sys\s*;\s*exec\((.+)\)\s*", joined, re.S)
+        if lit:
+            try:
+                inner = ast.literal_eval(lit.group(1))
+                if isinstance(inner, str):
+                    check = inner
+            except (ValueError, SyntaxError):
+                pass
+        imported = set(re.findall(r"\bimport\s+([\w.]+)", check)) | set(re.findall(r"__import__\(\s*['\"]([\w.]+)['\"]", check))
         known = {"os", "sys", "_virtualenv", "_distutils_hack", "site", "importlib"}
-        benign = len(joined) < 600 and bool(imported) and all(
+        benign = len(check) < 600 and bool(imported) and all(
             m in known or m.startswith(("__editable__", "_pytest", "coverage", "_virtualenv", "distutils")) for m in imported) \
-            and not re.search(r"exec|eval|compile|base64|urllib|http|socket|subprocess|system|popen|b64|zlib|marshal", joined)
+            and not re.search(r"exec|eval|compile|base64|urllib|http|socket|subprocess|system|popen|b64|zlib|marshal", check)
         # well-known shims (setuptools, virtualenv, editable installs, pytest, coverage) are capped low; the modules
         # they import are still analysed in start-up context below and by the file loop
         self.col.hit("HOOK-PTH", "startup", path, None, code_lines[0][:240], 0.5 if benign else 0.85,

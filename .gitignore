@@ -20,3 +20,4 @@ build/
 dist/
 *.tsbuildinfo
 eval/results/cache.jsonl
+eval/results/cache-*.jsonl
