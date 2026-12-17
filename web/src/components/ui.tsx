@@ -33,7 +33,7 @@ export function Gauge({ score, verdict, size = 168, label = "risk" }: { score: n
     return () => clearTimeout(t);
   }, [score]);
   return (
-    <div className="gauge" style={{ width: size, height: size }} role="img" aria-label={`Risk score ${score} of 100, ${verdict}`}>
+    <div className={`gauge ${verdict}`} style={{ width: size, height: size }} role="img" aria-label={`Risk score ${score} of 100, ${verdict}`}>
       <svg viewBox="0 0 168 168">
         <circle cx="84" cy="84" r={r} fill="none" stroke="var(--surface-2)" strokeWidth="12" />
         <circle cx="84" cy="84" r={r} fill="none" stroke={VERDICT_COLOR[verdict]} strokeWidth="12" strokeLinecap="round"
@@ -49,6 +49,27 @@ export function Gauge({ score, verdict, size = 168, label = "risk" }: { score: n
     </div>
   );
 }
+
+/** A small "?" that explains a term on hover or keyboard focus. */
+export function Help({ children }: { children: ReactNode }) {
+  return (
+    <span className="help" tabIndex={0} role="note">
+      <I.help />
+      <span className="tip">{children}</span>
+    </span>
+  );
+}
+
+export const GLOSSARY: Record<string, string> = {
+  chain: "A supply-chain attack usually goes: get installed, run code, gather secrets, hide, send them out. Each box shows how strongly that step is present. Normal packages stay dark.",
+  provenance: "A signed record, stored in a public log (Sigstore), saying which source repository and CI workflow built this exact file. It proves the package was not built on someone's laptop or swapped after the fact.",
+  sandbox: "Vigil installs the package inside a locked-down gVisor container with no real internet, plants fake passwords and keys, and watches what the package touches. If a fake key leaves the box, that is proof of theft.",
+  typosquat: "A package with a name one typo away from a popular one (lodahs instead of lodash), published to catch people who mistype.",
+  confusion: "Dependency confusion: an attacker publishes a public package with the same name as one of your private packages, and your installer picks the public one.",
+  score: "0 to 100. Under 20 is clean, 20 to 44 low risk, 45 to 74 suspicious, 75 and above malicious. Many weak signals never add up to 'suspicious' on their own.",
+  findings: "Every individual thing Vigil noticed, with the exact file and line, how sure it is, and when it would run.",
+  decoded: "Attackers often hide code in base64, hex or compressed strings. Vigil unwraps those layers and shows what was hidden.",
+};
 
 export function VerdictBadge({ v, score }: { v: Verdict; score?: number }) {
   return (

@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { api, getToken, setToken } from "./api";
 import { I, Logo } from "./components/Icons";
+import { ThemeMenu } from "./components/ThemeMenu";
 import { ToastHost } from "./components/ui";
+import { usePrefs } from "./prefs";
 import { About } from "./pages/About";
 import { DiffPage } from "./pages/DiffPage";
 import { Evaluation } from "./pages/Evaluation";
@@ -17,14 +19,10 @@ const NAV: [string, string][] = [["/", "Scan"], ["/project", "Project"], ["/diff
 
 function Shell() {
   const { path } = useRouter();
-  const [theme, setTheme] = useState(() => localStorage.getItem("vigil.theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
+  const [prefs, setPrefs] = usePrefs();
   const [sys, setSys] = useState<SystemInfo | null>(null);
   const [menu, setMenu] = useState(false);
   const [needToken, setNeedToken] = useState(false);
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem("vigil.theme", theme);
-  }, [theme]);
   useEffect(() => {
     api.system().then((s) => { setSys(s); if (s.auth_required && !getToken()) setNeedToken(true); }).catch(() => {});
     const on = () => setNeedToken(true);
@@ -56,13 +54,13 @@ function Shell() {
           </div>
           <div className="nav-right">
             {sys && (
-              <span className="badge" title={sys.sandbox.message}>
+              <span className="badge nav-badge" title={sys.sandbox.message}>
                 <span className="dot" style={{ color: sys.sandbox.available && sys.sandbox.image_ready ? "var(--clean)" : "var(--muted)" }} />
                 {sys.sandbox.available && sys.sandbox.image_ready ? "Sandbox ready" : "Sandbox off"}
               </span>
             )}
             <a className="icon-btn" href="https://github.com/Funkevi/vigil" target="_blank" rel="noreferrer" aria-label="GitHub"><I.github /></a>
-            <button className="icon-btn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle theme">{theme === "dark" ? <I.sun /> : <I.moon />}</button>
+            <ThemeMenu prefs={prefs} set={setPrefs} />
             <button className="icon-btn menu-btn" onClick={() => setMenu(!menu)} aria-label="Menu"><I.menu /></button>
           </div>
         </div>

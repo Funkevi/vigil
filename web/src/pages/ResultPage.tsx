@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api";
+import { AttackFlow } from "../components/AttackFlow";
 import { I } from "../components/Icons";
 import {
-  ago, Code, CopyButton, CtxBadge, EcoBadge, Empty, ExportMenu, fmtBytes, fmtNum, Gauge, SEV_COLOR, SevBadge, useToast, VERDICT_COLOR, VerdictBanner,
+  ago, Code, CopyButton, CtxBadge, EcoBadge, Empty, ExportMenu, fmtBytes, fmtNum, Gauge, GLOSSARY, Help, SEV_COLOR, SevBadge, useToast, VERDICT_COLOR, VerdictBanner,
 } from "../components/ui";
 import { Link, useRouter } from "../router";
 import type { AnyResult, Finding, ScanResult, Sev, SystemInfo } from "../types";
@@ -57,7 +58,7 @@ function PackageReport({ r, sys }: { r: ScanResult; sys: SystemInfo | null }) {
     ["vulns", "Advisories", r.vulnerabilities.length, r.vulnerabilities.some((v) => v.malicious)],
     ["meta", "Package info", null, false],
   ];
-  const [tab, setTab] = useState(() => (hot > 0 ? "findings" : "overview"));
+  const [tab, setTab] = useState("overview");
   const sandboxOk = !!(sys?.sandbox.available && sys.sandbox.image_ready);
 
   const rescan = async (dynamic: boolean) => {
@@ -150,6 +151,7 @@ function Overview({ r, counts, setTab }: { r: ScanResult; counts: Record<string,
   const maxStage = Math.max(1, ...Object.values(r.stage_scores));
   return (
     <div className="stack">
+      <AttackFlow r={r} />
       <div className="grid g2">
         <div className="card">
           <h2><I.book width={18} /> What this package does</h2>
@@ -158,7 +160,7 @@ function Overview({ r, counts, setTab }: { r: ScanResult; counts: Record<string,
           ) : <p className="muted">Nothing notable. The code does what a normal library does.</p>}
         </div>
         <div className="card">
-          <h2><I.chart width={18} /> Signals</h2>
+          <h2><I.chart width={18} /> Signals <Help>{GLOSSARY.score}</Help></h2>
           <div className="stack" style={{ gap: 10 }}>
             {SEV_ORDER.map((s) => (
               <div key={s} className="row" style={{ cursor: counts[s] ? "pointer" : undefined }} onClick={() => counts[s] && setTab("findings")}>
@@ -178,7 +180,7 @@ function Overview({ r, counts, setTab }: { r: ScanResult; counts: Record<string,
         </div>
       </div>
       <div className="card">
-        <h2><I.layers width={18} /> Attack chain</h2>
+        <h2><I.layers width={18} /> Attack chain <Help>{GLOSSARY.chain}</Help></h2>
         <p className="small muted" style={{ marginTop: -6 }}>How strongly each stage of a supply-chain attack is present. Real attacks light up a path from left to right.</p>
         <div className="killchain" style={{ gridTemplateColumns: "repeat(8, 1fr)" }}>
           {STAGES.map(([k, l, d]) => {
@@ -284,15 +286,39 @@ function Frag({ k, v }: { k: string; v: any }) {
   );
 }
 
+const SECRET_RE = /(ghp_[A-Za-z0-9]{8,}|gh[ous]_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|AKIA[A-Z0-9]{12,}|npm_[A-Za-z0-9]{12,}|pypi-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9-]{12,}|xox[bap]-[A-Za-z0-9-]{8,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|vigil[-_]?honey[A-Za-z0-9_-]*)/g;
+
+function Highlight({ text }: { text: string }) {
+  const parts = text.split(SECRET_RE);
+  return <>{parts.map((p, i) => (i % 2 ? <mark key={i} className="secret">{p}</mark> : p))}</>;
+}
+
+/** Captured request bodies are often chunked JSON; pretty-print them when possible. */
+function prettyBody(raw: string) {
+  const a = raw.indexOf("{"), b = raw.lastIndexOf("}");
+  if (a >= 0 && b > a) {
+    try {
+      const v = JSON.parse(raw.slice(a, b + 1));
+      for (const k of Object.keys(v)) if (typeof v[k] === "string" && /^[{[]/.test(v[k])) try { v[k] = JSON.parse(v[k]); } catch {}
+      return JSON.stringify(v, null, 2);
+    } catch {}
+  }
+  return raw;
+}
+
+const HARNESS = /--foreground-scripts|npm rebuild|pip install --no-index|vigil-harness|-m pip /;
+const CRED = /\.aws|\.ssh|\.npmrc|\.pypirc|\.docker|\.kube|\.git-credentials|\.netrc|\.config\/gcloud/;
+
 function Sandbox({ r, sandboxOk, onRun, sys }: { r: ScanResult; sandboxOk: boolean; onRun: () => void; sys: SystemInfo | null }) {
   const d = r.dynamic;
+  const [showAll, setShowAll] = useState(false);
   if (d.status !== "completed") {
     return (
       <div className="card empty stack" style={{ alignItems: "center" }}>
         <I.flask width={40} />
         <h3 style={{ margin: 0 }}>{d.status === "skipped" ? "This package was not detonated" : `Sandbox: ${d.status}`}</h3>
         <p style={{ margin: 0, maxWidth: 560 }}>
-          {d.message || "Detonation installs and imports the package inside a gVisor sandbox seeded with fake AWS keys, npm tokens and SSH keys, with a fake internet that records every request."}
+          {d.message && d.status !== "skipped" ? d.message : "Detonation installs and imports the package inside a gVisor sandbox seeded with fake AWS keys, npm tokens and SSH keys, with a fake internet that records every request. It takes about 30 seconds."}
         </p>
         <button className="btn primary" disabled={!sandboxOk} onClick={onRun} title={sys?.sandbox.message}><I.flask /> Detonate now</button>
         {!sandboxOk && <p className="tiny" style={{ margin: 0 }}>{sys?.sandbox.message}</p>}
@@ -300,55 +326,74 @@ function Sandbox({ r, sandboxOk, onRun, sys }: { r: ScanResult; sandboxOk: boole
     );
   }
   const stolen = [...new Set(d.honeytoken_hits.map((h) => h.token))];
-  type Ev = { k: string; t: string; bad?: boolean; warn?: boolean; body: React.ReactNode };
-  const events: Ev[] = [
-    ...d.phases.map((p) => ({ k: `p${p.phase}`, t: p.phase, body: <><b>{p.phase}</b> phase {p.status} (exit {p.rc}) in {p.duration?.toFixed?.(1) ?? p.duration}s</> })),
-    ...d.processes.slice(0, 80).map((p, i) => ({ k: `x${i}`, t: p.phase, warn: true, body: <><span className="muted">spawned</span> <code>{p.argv.join(" ").slice(0, 300)}</code></> })),
-    ...d.dns.slice(0, 50).map((q, i) => ({ k: `d${i}`, t: "dns", warn: true, body: <><span className="muted">looked up</span> <code>{q.qname}</code></> })),
-    ...d.http.slice(0, 50).map((h, i) => ({
-      k: `h${i}`, t: h.type, bad: d.honeytoken_hits.some((x) => x.where.includes(String(h.host || h.sni || ""))), body: (
-        <div>
-          <span className="muted">{h.type === "https" || h.type === "http" ? `${h.method} request to` : h.type === "tls" ? "opened TLS to" : "sent data to"}</span>{" "}
-          <code>{h.host || h.sni || `port ${h.port}`}{h.path || ""}</code>
-          {(h.body || h.data) && <pre className="code wrap" style={{ marginTop: 6, maxHeight: 160 }}>{String(h.body || h.data).slice(0, 2000)}</pre>}
-        </div>
-      ),
-    })),
-    ...d.file_reads.slice(0, 40).map((f, i) => ({ k: `r${i}`, t: f.phase, bad: /\.aws|\.ssh|\.npmrc|\.pypirc|\.docker|\.kube|\.git-credentials/.test(f.path), body: <><span className="muted">read</span> <code>{f.path}</code>{f.process && <span className="muted"> by {f.process}</span>}</> })),
-    ...d.file_writes.slice(0, 40).map((f, i) => ({ k: `w${i}`, t: "fs", warn: true, body: <><span className="muted">{f.change}</span> <code>{f.path}</code> <span className="tiny muted">{f.kind} {fmtBytes(f.size)}</span></> })),
-  ];
+  const leakHosts = new Set(d.honeytoken_hits.map((h) => String(h.where).replace(/^\S+\s+/, "")));
+  type Ev = { key: string; kind: string; icon: React.ReactNode; tone: "" | "warn" | "bad" | "dim"; text: React.ReactNode; body?: string; n: number };
+  const list: Ev[] = [];
+  const push = (e: Omit<Ev, "n">) => {
+    const prev = list.find((x) => x.key === e.key);
+    if (prev) prev.n++;
+    else list.push({ ...e, n: 1 });
+  };
+  d.phases.forEach((p) => push({ key: `phase:${p.phase}`, kind: p.phase, icon: <I.box />, tone: p.rc ? "warn" : "", text: <><b>{p.phase === "install" ? "Installed" : p.phase === "import" ? "Imported" : p.phase}</b> <span className="muted">· exit {p.rc} · {Number(p.duration).toFixed(1)}s</span></> }));
+  d.processes.forEach((p) => {
+    const cmd = p.argv.join(" ");
+    const harness = HARNESS.test(cmd);
+    push({ key: `proc:${cmd}`, kind: `${p.phase} · process`, icon: <I.terminal />, tone: harness ? "dim" : "warn", text: <>{harness ? <span className="muted">Vigil's installer ran </span> : <span className="muted">Started </span>}<code>{cmd.slice(0, 260)}</code></> });
+  });
+  d.file_reads.forEach((f) => push({ key: `read:${f.path}`, kind: `${f.phase} · file read`, icon: <I.key />, tone: CRED.test(f.path) ? "bad" : "warn", text: <><span className="muted">Opened </span><code>{f.path}</code>{CRED.test(f.path) && <b style={{ color: "var(--mal)" }}> credential file</b>}{f.process && <span className="muted"> · by {f.process.split("/").pop()}</span>}</> }));
+  d.dns.forEach((q) => push({ key: `dns:${q.qname}`, kind: "dns lookup", icon: <I.globe />, tone: /^[0-9a-f]{16,}\./i.test(q.qname) ? "bad" : "warn", text: <><span className="muted">Looked up </span><code>{q.qname}</code>{/^[0-9a-f]{16,}\./i.test(q.qname) && <b style={{ color: "var(--mal)" }}> data hidden in the name</b>}</> }));
+  d.http.forEach((h) => {
+    const host = String(h.host || h.sni || `port ${h.port}`);
+    const raw = String(h.body || h.data || "");
+    const bad = leakHosts.has(host) || SECRET_RE.test(raw);
+    SECRET_RE.lastIndex = 0;
+    push({
+      key: `http:${h.type}:${host}:${h.path || ""}:${raw.slice(0, 40)}`, kind: h.type, icon: <I.send />, tone: bad ? "bad" : "warn",
+      text: <><span className="muted">{h.method ? `${h.method} to ` : h.type === "tls" ? "Opened an encrypted connection to " : "Sent data to "}</span><code>{host}{h.path || ""}</code>{bad && <b style={{ color: "var(--mal)" }}> carrying planted secrets</b>}</>,
+      body: raw ? prettyBody(raw).slice(0, 6000) : undefined,
+    });
+  });
+  d.file_writes.forEach((f) => push({ key: `write:${f.path}`, kind: `file ${f.change}`, icon: <I.file />, tone: /\.bashrc|\.profile|cron|autostart|\.pth$|\.config\/systemd/.test(f.path) ? "bad" : "warn", text: <><span className="muted">{f.change === "added" ? "Created" : f.change === "removed" ? "Deleted" : "Changed"} </span><code>{f.path}</code> <span className="tiny muted">{fmtBytes(f.size)}</span></> }));
+  const interesting = list.filter((e) => e.tone !== "dim");
+  const shown = showAll ? list : list.filter((e) => e.tone !== "dim" || e.key.startsWith("phase"));
+  const hosts = new Set([...d.dns.map((x) => x.qname), ...d.http.map((h) => h.host || h.sni).filter(Boolean)]);
   return (
     <div className="stack">
       <div className="grid g4">
         <div className="metric"><div className="n" style={{ color: stolen.length ? "var(--mal)" : "var(--clean)" }}>{stolen.length}</div><div className="l">planted secrets stolen</div></div>
-        <div className="metric"><div className="n">{d.processes.length}</div><div className="l">processes spawned</div></div>
-        <div className="metric"><div className="n">{new Set([...d.dns.map((x) => x.qname), ...d.http.map((h) => h.host || h.sni)]).size}</div><div className="l">hosts contacted</div></div>
+        <div className="metric"><div className="n">{d.processes.filter((p) => !HARNESS.test(p.argv.join(" "))).length}</div><div className="l">programs it started</div></div>
+        <div className="metric"><div className="n" style={{ color: hosts.size ? "var(--sus)" : undefined }}>{hosts.size}</div><div className="l">hosts it tried to reach</div></div>
         <div className="metric"><div className="n">{d.file_writes.length}</div><div className="l">files dropped or changed</div></div>
       </div>
       <div className={`reco ${stolen.length ? "malicious" : ""}`} style={{ marginTop: 0 }}>
         {stolen.length ? <I.key style={{ color: "var(--mal)" }} /> : <I.shieldCheck style={{ color: "var(--clean)" }} />}
         <div>
-          <b>{d.message}</b>
-          <div className="small muted">Backend: {d.backend || "gVisor"} · {d.duration_s?.toFixed(1)}s · no real network; every connection went to Vigil's fake internet</div>
-          {stolen.length > 0 && <div className="row" style={{ marginTop: 8 }}>{stolen.map((s) => <span key={s} className="badge v-malicious">{s}</span>)}</div>}
+          <b>{d.message}</b> <Help>{GLOSSARY.sandbox}</Help>
+          <div className="small muted">Ran under {d.backend === "gvisor" ? "gVisor" : d.backend || "gVisor"} in {d.duration_s?.toFixed(1)}s with no real network. Every connection went to Vigil's fake internet, so nothing actually left.</div>
+          {stolen.length > 0 && <div className="row" style={{ marginTop: 8 }}>{stolen.map((s) => <span key={s} className="badge v-malicious"><I.key width={12} /> {s.replace(/_/g, " ")}</span>)}</div>}
         </div>
       </div>
       <div className="card">
-        <h2><I.clock width={18} /> Timeline</h2>
-        {events.length ? (
-          <div className="timeline">
-            {events.map((e) => (
-              <div key={e.k} className={`tl${e.bad ? " bad" : e.warn ? " warn" : ""}`}>
-                <div className="tt">{e.t}</div>
-                {e.body}
-              </div>
-            ))}
+        <div className="spread" style={{ marginBottom: 14 }}>
+          <h2 style={{ margin: 0 }}><I.clock width={18} /> What it did, step by step <span className="count">{interesting.length}</span></h2>
+          {list.length !== shown.length || showAll ? (
+            <label className="toggle small"><input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /><span className="track" />Show Vigil's own steps</label>
+          ) : null}
+        </div>
+        {shown.length ? shown.map((e) => (
+          <div key={e.key} className={`tl2 ${e.tone}`}>
+            <div className="ic">{e.icon}</div>
+            <div style={{ minWidth: 0 }}>
+              <div className="tt">{e.kind}{e.n > 1 && <span className="times">×{e.n}</span>}</div>
+              <div className="tx">{e.text}</div>
+              {e.body && <pre className="code wrap" style={{ marginTop: 8, maxHeight: 240 }}><Highlight text={e.body} /></pre>}
+            </div>
           </div>
-        ) : <p className="muted">Nothing happened beyond the normal install.</p>}
+        )) : <p className="muted">Nothing happened beyond the normal install.</p>}
       </div>
       {d.phases.some((p) => p.stderr || p.stdout) && (
         <details className="card flat">
-          <summary style={{ cursor: "pointer", fontWeight: 600 }}>Install output</summary>
+          <summary style={{ cursor: "pointer", fontWeight: 600 }}>Raw install output</summary>
           {d.phases.map((p) => (
             <div key={p.phase} style={{ marginTop: 12 }}>
               <div className="small muted">{p.phase}</div>
@@ -374,6 +419,7 @@ function ProvenanceView({ r }: { r: ScanResult }) {
             <div style={{ fontWeight: 700, fontSize: 17 }}>{ok ? `Verified build provenance · SLSA level ${p.slsa_level}` : p.status === "absent" ? "No build provenance published" : p.status === "failed" ? "Provenance verification FAILED" : p.status === "unsupported" ? "Provenance present, signature format not verifiable yet" : "Provenance check error"}</div>
             <div className="small muted">{p.summary}</div>
           </div>
+          <Help>{GLOSSARY.provenance}</Help>
         </div>
         {(p.source_repo || p.builder) && (
           <div className="prov-chain">
@@ -410,7 +456,7 @@ function CodeView({ r }: { r: ScanResult }) {
     <div className="stack">
       {r.decoded_payloads.length > 0 && (
         <div className="card">
-          <h2><I.key width={18} /> Hidden payloads, decoded <span className="count">{r.decoded_payloads.length}</span></h2>
+          <h2><I.key width={18} /> Hidden payloads, decoded <span className="count">{r.decoded_payloads.length}</span> <Help>{GLOSSARY.decoded}</Help></h2>
           <p className="small muted" style={{ marginTop: -6 }}>Encoded strings Vigil unwrapped (base64, hex, zlib, char codes) and analysed as code.</p>
           {r.decoded_payloads.map((d, i) => (
             <div key={i} style={{ marginTop: 12 }}>

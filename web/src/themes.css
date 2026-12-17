@@ -1,0 +1,215 @@
+/* Every colour in the UI comes from these variables. A theme only overrides variables. */
+:root,
+:root[data-theme="midnight"] {
+  --bg: #07070d;
+  --bg-2: #0c0b16;
+  --surface: rgba(255, 255, 255, 0.035);
+  --surface-2: rgba(255, 255, 255, 0.06);
+  --surface-solid: #11101d;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-2: rgba(255, 255, 255, 0.14);
+  --text: #ecebf5;
+  --text-2: #b4b2c9;
+  --muted: #7f7d96;
+  --accent: #8b5cf6;
+  --accent-2: #22d3ee;
+  --accent-soft: rgba(139, 92, 246, 0.16);
+  --grad: linear-gradient(120deg, #a78bfa 0%, #818cf8 40%, #22d3ee 100%);
+  --on-accent: #0b0618;
+  --glow-1: rgba(139, 92, 246, 0.18);
+  --glow-2: rgba(34, 211, 238, 0.1);
+  --glow-strong: rgba(139, 92, 246, 0.55);
+  --node-rgb: 220, 215, 255;
+  --edge-rgb: 167, 139, 250;
+  --sweep-rgb: 34, 211, 238;
+  --mal: #ff4d6d;
+  --sus: #ff9f43;
+  --low: #ffd166;
+  --clean: #2ee6a6;
+  --info: #7f8ea3;
+  --code-bg: #0a0913;
+  --shadow: 0 20px 60px -20px rgba(0, 0, 0, 0.7);
+  color-scheme: dark;
+}
+
+:root[data-theme="ocean"] {
+  --bg: #03101a;
+  --bg-2: #061826;
+  --surface: rgba(125, 211, 252, 0.04);
+  --surface-2: rgba(125, 211, 252, 0.075);
+  --surface-solid: #0a1c2a;
+  --border: rgba(125, 211, 252, 0.1);
+  --border-2: rgba(125, 211, 252, 0.18);
+  --text: #e6f4fb;
+  --text-2: #a9c7d6;
+  --muted: #6d8fa1;
+  --accent: #38bdf8;
+  --accent-2: #2dd4bf;
+  --accent-soft: rgba(56, 189, 248, 0.15);
+  --grad: linear-gradient(120deg, #7dd3fc 0%, #38bdf8 45%, #2dd4bf 100%);
+  --on-accent: #02131d;
+  --glow-1: rgba(56, 189, 248, 0.17);
+  --glow-2: rgba(45, 212, 191, 0.11);
+  --glow-strong: rgba(56, 189, 248, 0.5);
+  --node-rgb: 200, 236, 255;
+  --edge-rgb: 56, 189, 248;
+  --sweep-rgb: 45, 212, 191;
+  --code-bg: #04131e;
+  color-scheme: dark;
+}
+
+:root[data-theme="forest"] {
+  --bg: #050f0a;
+  --bg-2: #08170f;
+  --surface: rgba(167, 243, 208, 0.035);
+  --surface-2: rgba(167, 243, 208, 0.065);
+  --surface-solid: #0c1d14;
+  --border: rgba(167, 243, 208, 0.09);
+  --border-2: rgba(167, 243, 208, 0.16);
+  --text: #e8f6ee;
+  --text-2: #b0cbbb;
+  --muted: #728f7f;
+  --accent: #34d399;
+  --accent-2: #a3e635;
+  --accent-soft: rgba(52, 211, 153, 0.15);
+  --grad: linear-gradient(120deg, #6ee7b7 0%, #34d399 45%, #a3e635 100%);
+  --on-accent: #03140b;
+  --glow-1: rgba(52, 211, 153, 0.15);
+  --glow-2: rgba(163, 230, 53, 0.08);
+  --glow-strong: rgba(52, 211, 153, 0.45);
+  --node-rgb: 210, 250, 225;
+  --edge-rgb: 52, 211, 153;
+  --sweep-rgb: 163, 230, 53;
+  --clean: #5eead4;
+  --code-bg: #04100a;
+  color-scheme: dark;
+}
+
+:root[data-theme="sunset"] {
+  --bg: #110708;
+  --bg-2: #190b0c;
+  --surface: rgba(254, 205, 211, 0.035);
+  --surface-2: rgba(254, 205, 211, 0.065);
+  --surface-solid: #1f0f11;
+  --border: rgba(254, 205, 211, 0.09);
+  --border-2: rgba(254, 205, 211, 0.16);
+  --text: #fbecee;
+  --text-2: #d6b3b8;
+  --muted: #9a7a7f;
+  --accent: #fb7185;
+  --accent-2: #fbbf24;
+  --accent-soft: rgba(251, 113, 133, 0.15);
+  --grad: linear-gradient(120deg, #f472b6 0%, #fb7185 40%, #fbbf24 100%);
+  --on-accent: #1d0608;
+  --glow-1: rgba(251, 113, 133, 0.16);
+  --glow-2: rgba(251, 191, 36, 0.09);
+  --glow-strong: rgba(251, 113, 133, 0.5);
+  --node-rgb: 255, 222, 226;
+  --edge-rgb: 251, 113, 133;
+  --sweep-rgb: 251, 191, 36;
+  --mal: #ff3b5c;
+  --code-bg: #12080a;
+  color-scheme: dark;
+}
+
+:root[data-theme="contrast"] {
+  --bg: #000;
+  --bg-2: #000;
+  --surface: #0b0b0b;
+  --surface-2: #1a1a1a;
+  --surface-solid: #0b0b0b;
+  --border: #5c5c5c;
+  --border-2: #9a9a9a;
+  --text: #fff;
+  --text-2: #f0f0f0;
+  --muted: #c8c8c8;
+  --accent: #ffd60a;
+  --accent-2: #00e5ff;
+  --accent-soft: rgba(255, 214, 10, 0.2);
+  --grad: linear-gradient(120deg, #ffd60a 0%, #ffd60a 50%, #00e5ff 100%);
+  --on-accent: #000;
+  --glow-1: transparent;
+  --glow-2: transparent;
+  --glow-strong: transparent;
+  --node-rgb: 255, 255, 255;
+  --edge-rgb: 255, 255, 255;
+  --sweep-rgb: 0, 229, 255;
+  --mal: #ff5c5c;
+  --sus: #ffa23a;
+  --low: #ffe14d;
+  --clean: #3dff9e;
+  --code-bg: #000;
+  --shadow: none;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #f6f5fb;
+  --bg-2: #eeecf7;
+  --surface: rgba(255, 255, 255, 0.75);
+  --surface-2: rgba(20, 10, 60, 0.05);
+  --surface-solid: #ffffff;
+  --border: rgba(20, 10, 60, 0.1);
+  --border-2: rgba(20, 10, 60, 0.18);
+  --text: #16142b;
+  --text-2: #3d3a5c;
+  --muted: #6e6b8c;
+  --accent: #7c3aed;
+  --accent-2: #0891b2;
+  --accent-soft: rgba(124, 58, 237, 0.11);
+  --grad: linear-gradient(120deg, #7c3aed 0%, #6366f1 45%, #0891b2 100%);
+  --on-accent: #fff;
+  --glow-1: rgba(139, 92, 246, 0.14);
+  --glow-2: rgba(34, 211, 238, 0.1);
+  --glow-strong: rgba(124, 58, 237, 0.35);
+  --node-rgb: 70, 50, 170;
+  --edge-rgb: 90, 60, 200;
+  --sweep-rgb: 8, 145, 178;
+  --code-bg: #f1effa;
+  --shadow: 0 20px 50px -25px rgba(40, 20, 120, 0.35);
+  color-scheme: light;
+}
+
+:root[data-theme="paper"] {
+  --bg: #f7f3ea;
+  --bg-2: #efe8d9;
+  --surface: rgba(255, 253, 248, 0.85);
+  --surface-2: rgba(60, 40, 10, 0.05);
+  --surface-solid: #fffdf8;
+  --border: rgba(60, 40, 10, 0.12);
+  --border-2: rgba(60, 40, 10, 0.2);
+  --text: #2a2218;
+  --text-2: #51463a;
+  --muted: #85796a;
+  --accent: #c2410c;
+  --accent-2: #0f766e;
+  --accent-soft: rgba(194, 65, 12, 0.1);
+  --grad: linear-gradient(120deg, #c2410c 0%, #b45309 45%, #0f766e 100%);
+  --on-accent: #fff;
+  --glow-1: rgba(194, 65, 12, 0.08);
+  --glow-2: rgba(15, 118, 110, 0.07);
+  --glow-strong: rgba(194, 65, 12, 0.25);
+  --node-rgb: 90, 70, 40;
+  --edge-rgb: 120, 90, 50;
+  --sweep-rgb: 15, 118, 110;
+  --code-bg: #f3eddf;
+  --shadow: 0 18px 40px -26px rgba(60, 40, 10, 0.4);
+  color-scheme: light;
+}
+
+:root[data-theme="light"],
+:root[data-theme="paper"] {
+  --mal: #e11d48;
+  --sus: #ea7c0c;
+  --low: #b98900;
+  --clean: #0d9f6e;
+}
+
+/* Animations off (user choice, in addition to the OS reduced-motion setting) */
+:root[data-motion="off"] *,
+:root[data-motion="off"] *::before,
+:root[data-motion="off"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}

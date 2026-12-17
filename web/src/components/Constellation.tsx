@@ -1,13 +1,19 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /** A drifting dependency graph. A scanner ring sweeps across it; when it passes a
  *  malicious node, the node flares red and its edges light up. */
 export function Constellation({ density = 1 }: { density?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const [prefs, setPrefs] = useState(0);
+  useEffect(() => {
+    const on = () => setPrefs((x) => x + 1);
+    window.addEventListener("vigil:prefs", on);
+    return () => window.removeEventListener("vigil:prefs", on);
+  }, []);
   useEffect(() => {
     const canvas = ref.current!;
     const ctx = canvas.getContext("2d")!;
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.motion === "off";
     let w = 0, h = 0, dpr = 1, raf = 0, t0 = performance.now();
     type N = { x: number; y: number; vx: number; vy: number; r: number; bad: boolean; hit: number };
     let nodes: N[] = [];
@@ -32,11 +38,19 @@ export function Constellation({ density = 1 }: { density?: number }) {
     resize();
     const ro = new ResizeObserver(resize);
     ro.observe(canvas);
-    const light = () => document.documentElement.dataset.theme === "light";
+    // colours come from the active theme's CSS variables; re-read twice a second so theme switches apply live
+    let col = { node: "220,215,255", edge: "167,139,250", sweep: "34,211,238" }, lastRead = -1;
+    const readColors = (now: number) => {
+      if (now - lastRead < 500) return;
+      lastRead = now;
+      const cs = getComputedStyle(document.documentElement);
+      const v = (n: string, d: string) => cs.getPropertyValue(n).trim() || d;
+      col = { node: v("--node-rgb", col.node), edge: v("--edge-rgb", col.edge), sweep: v("--sweep-rgb", col.sweep) };
+    };
     const frame = (now: number) => {
       const t = (now - t0) / 1000;
       ctx.clearRect(0, 0, w, h);
-      const L = light();
+      readColors(now);
       const sweepX = ((t * 0.11) % 1.3) * w * 1.15 - w * 0.1;
       // edges
       for (let i = 0; i < nodes.length; i++) {
@@ -50,7 +64,7 @@ export function Constellation({ density = 1 }: { density?: number }) {
             const hot = Math.max(a.hit, b.hit);
             ctx.strokeStyle = hot > 0.05 && (a.bad || b.bad)
               ? `rgba(255,77,109,${0.15 + 0.55 * hot * k})`
-              : L ? `rgba(90,60,200,${0.12 * k})` : `rgba(167,139,250,${0.16 * k})`;
+              : `rgba(${col.edge},${0.16 * k})`;
             ctx.lineWidth = 1;
             ctx.beginPath();
             ctx.moveTo(a.x, a.y);
@@ -61,8 +75,8 @@ export function Constellation({ density = 1 }: { density?: number }) {
       }
       // sweep band
       const g = ctx.createLinearGradient(sweepX - 120, 0, sweepX + 4, 0);
-      g.addColorStop(0, "rgba(34,211,238,0)");
-      g.addColorStop(1, L ? "rgba(34,150,238,0.10)" : "rgba(34,211,238,0.10)");
+      g.addColorStop(0, `rgba(${col.sweep},0)`);
+      g.addColorStop(1, `rgba(${col.sweep},0.10)`);
       ctx.fillStyle = g;
       ctx.fillRect(sweepX - 120, 0, 124, h);
       // nodes
@@ -85,7 +99,7 @@ export function Constellation({ density = 1 }: { density?: number }) {
           ctx.fill();
           ctx.fillStyle = `rgba(255,77,109,${0.6 + 0.4 * n.hit})`;
         } else {
-          ctx.fillStyle = L ? "rgba(70,50,170,0.5)" : "rgba(220,215,255,0.65)";
+          ctx.fillStyle = `rgba(${col.node},0.6)`;
         }
         ctx.beginPath();
         ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
@@ -98,6 +112,6 @@ export function Constellation({ density = 1 }: { density?: number }) {
       cancelAnimationFrame(raf);
       ro.disconnect();
     };
-  }, [density]);
+  }, [density, prefs]);
   return <canvas ref={ref} aria-hidden="true" />;
 }

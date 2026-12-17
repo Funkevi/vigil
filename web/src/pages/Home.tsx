@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { api, ApiError } from "../api";
 import { Constellation } from "../components/Constellation";
 import { I } from "../components/Icons";
+import { TerminalDemo } from "../components/TerminalDemo";
 import { ago, EcoBadge, Seg, Toggle, useCountUp, useToast, VerdictBadge } from "../components/ui";
 import { Link, useRouter } from "../router";
 import type { Eco, HistoryItem, SystemInfo } from "../types";
@@ -39,6 +40,16 @@ export function Home({ sys }: { sys: SystemInfo | null }) {
   const [sel, setSel] = useState(-1);
   const [recent, setRecent] = useState<HistoryItem[] | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const qRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // press "/" anywhere to jump to the search box
+    const on = (e: globalThis.KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(t.tagName) && !t.isContentEditable) { e.preventDefault(); qRef.current?.focus(); }
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
   const sandboxOk = !!(sys?.sandbox.available && sys.sandbox.image_ready);
   const total = useCountUp(sys?.stats.total || 0);
   const caught = useCountUp((sys?.stats.malicious || 0) + (sys?.stats.suspicious || 0));
@@ -101,9 +112,10 @@ export function Home({ sys }: { sys: SystemInfo | null }) {
           <div className="searchbox fade-in">
             <div className="shell">
               <I.search width={20} style={{ marginLeft: 10, color: "var(--muted)", flexShrink: 0 }} />
-              <input className="q" type="text" value={q} autoFocus spellCheck={false} autoComplete="off" aria-label="Package name"
+              <input ref={qRef} className="q" type="text" value={q} autoFocus spellCheck={false} autoComplete="off" aria-label="Package name"
                 placeholder={eco === "npm" ? "package name, e.g. express or lodash@4.17.21" : "package name, e.g. requests==2.32.3"}
                 onChange={(e) => { setQ(e.target.value); setSel(-1); }} onKeyDown={onKey} />
+              {!q && <span className="kbd search-kbd" title="Press / to search">/</span>}
               <Seg value={eco} onChange={setEco} options={[["npm", "npm"], ["pypi", "PyPI"]]} />
               <button className="btn primary" onClick={() => start()} disabled={busy || !q.trim()}>
                 {busy ? "Starting…" : <>Scan <I.arrow /></>}
@@ -123,7 +135,7 @@ export function Home({ sys }: { sys: SystemInfo | null }) {
           <div className="search-opts">
             <Toggle checked={dynamic && sandboxOk} onChange={setDynamic} disabled={!sandboxOk}
               title={sandboxOk ? "Install and import it inside gVisor with planted fake credentials" : sys?.sandbox.message}
-              label={<span>Detonate in sandbox {!sandboxOk && <span className="tiny muted">(unavailable)</span>}</span>} />
+              label={<span>Detonate in sandbox {!sandboxOk && <span className="tiny muted">{sys ? "(unavailable)" : "(checking…)"}</span>}</span>} />
             <Toggle checked={deps} onChange={setDeps} label="Check dependency tree" />
             <button className="btn ghost sm" onClick={() => fileRef.current?.click()}><I.upload /> Upload a .tgz / .whl</button>
             <input ref={fileRef} type="file" hidden accept=".tgz,.whl,.zip,.gz,.bz2" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
@@ -168,6 +180,22 @@ export function Home({ sys }: { sys: SystemInfo | null }) {
         </div>
       </section>
 
+
+      <section className="container" style={{ marginTop: 56 }}>
+        <div className="demo">
+          <TerminalDemo />
+          <div className="demo-points">
+            <h2 className="section-title" style={{ fontSize: 24, margin: 0 }}>Real attacks leave fingerprints.<br /><span className="grad-text">Vigil knows where to look.</span></h2>
+            {[
+              ["Before you install", "Paste a name, get an answer in seconds: safe, worth a look, or do not touch. Every verdict comes with the reason in plain English."],
+              ["Proof, not guesses", "Suspicious packages can be detonated in a sealed sandbox full of fake keys. If a key leaves, you see exactly where it went."],
+              ["Every dependency, every build", "Drop a lockfile or add one line to CI. Vigil fails the build only when something is genuinely risky."],
+            ].map(([h, p], i) => (
+              <div key={h} className="demo-point"><div className="n">{i + 1}</div><div><h4>{h}</h4><p>{p}</p></div></div>
+            ))}
+          </div>
+        </div>
+      </section>
       <section className="container" style={{ marginTop: 46 }}>
         <div className="spread" style={{ marginBottom: 14 }}>
           <h2 className="section-title" style={{ margin: 0 }}>What happens when you press Scan</h2>
@@ -219,6 +247,19 @@ export function Home({ sys }: { sys: SystemInfo | null }) {
             ))}
           </div>
         )}
+      </section>
+
+      <section className="container faq" style={{ marginTop: 56, maxWidth: 860 }}>
+        <h2 className="section-title" style={{ justifyContent: "center", fontSize: 24 }}>Questions people ask</h2>
+        {[
+          ["Is it safe to scan a malicious package?", "Yes. Scanning only reads the code; nothing is executed. The optional sandbox runs the package inside gVisor with no real network, a read-only system and fake credentials, so even real malware has nothing to steal and nowhere to send it."],
+          ["Does my code leave my machine?", "No. Lockfiles and results stay on the Vigil server you run. Vigil only talks to the public npm and PyPI registries, OSV.dev for advisories and the Sigstore log for signatures."],
+          ["What does the score mean?", "0 to 19 is clean, 20 to 44 low risk (normal for build tools that download binaries), 45 to 74 suspicious, 75 and above malicious. A package needs at least one strong signal to be called suspicious, so popular packages do not raise false alarms."],
+          ["Do I need Docker?", "Only for sandbox detonation. Static analysis, typosquat and dependency-confusion checks, threat intel, provenance and SBOMs all work without it."],
+          ["Can I use it in CI?", "Yes: run vigil project . --fail-on suspicious, or use the GitHub Action, which also uploads findings to GitHub code scanning."],
+        ].map(([q, a]) => (
+          <details key={q}><summary>{q}</summary><p>{a}</p></details>
+        ))}
       </section>
     </>
   );
