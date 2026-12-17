@@ -87,9 +87,12 @@ def public_ip(s: str) -> str | None:
 
 def url_host(url: str) -> str | None:
     try:
-        return urlparse(url).hostname
+        host = urlparse(url).hostname
     except ValueError:
         return None
+    if not host or any(c in host for c in "${}%<>`'\"") or "." not in host and host != "localhost":
+        return None  # template placeholder or computed, not a real hostname
+    return host
 
 
 # --------------------------------------------------------------------------------------------
@@ -104,8 +107,8 @@ SECRET_FILE_RE = re.compile(
     re.I,
 )
 BROWSER_RE = re.compile(
-    r"(Local Storage[/\\]+leveldb|Login Data|Web Data|\bCookies\b.*(Chrome|Edge|Brave|Network)|Network[/\\]+Cookies|"
-    r"Local State|CryptUnprotectData|win32crypt|browser_cookie3|discord(canary|ptb)?[/\\]+Local Storage|"
+    r"(Local Storage[/\\]+leveldb|\bCookies\b.*(Chrome|Edge|Brave|Network)|Network[/\\]+Cookies|"
+    r"(?-i:(?:^|[/\\\\])(?:Local State|Login Data|Web Data)(?=$|[/\\\\\"']))|CryptUnprotectData|win32crypt|browser_cookie3|discord(canary|ptb)?[/\\]+Local Storage|"
     r"\bdiscord\b.*\btoken|tokens?.*\bdiscord\b|key4\.db|logins\.json|cookies\.sqlite|Opera Software|"
     r"Yandex[/\\]+YandexBrowser|BraveSoftware|Google[/\\]+Chrome[/\\]+User Data|Microsoft[/\\]+Edge[/\\]+User Data|"
     r"mfa\.[\w-]{80,}|[MN][\w-]{23}\.[\w-]{6}\.[\w-]{27})",
@@ -275,3 +278,88 @@ def guess_language(text: str) -> str:
     sh = len(re.findall(r"(^#!/bin/(ba)?sh|\bcurl\b|\bwget\b|\bchmod\b|\becho\b|\$\(|&&)", text[:5000], re.M))
     best = max((js, "js"), (py, "py"), (sh, "sh"))
     return best[1] if best[0] else "text"
+
+
+# ---------------------------------------------------------------- install-time behaviour classifiers
+TRUSTED_HOSTS = ("registry.npmjs.org", "registry.yarnpkg.com", "npmjs.com", "nodejs.org", "pypi.org",
+                 "files.pythonhosted.org", "pythonhosted.org", "github.com", "objects.githubusercontent.com",
+                 "codeload.github.com", "raw.githubusercontent.com", "githubusercontent.com", "storage.googleapis.com",
+                 "cdn.jsdelivr.net", "unpkg.com", "registry.npmmirror.com", "npmmirror.com", "electronjs.org",
+                 "chromium.org", "googlechromelabs.github.io", "cypress.io", "prisma.sh", "sentry.io", "playwright.azureedge.net",
+                 "playwright.dev", "githubassets.com", "amazonaws.com")
+# hosts that are trusted for downloads but would still be suspicious as a POST destination
+_TRUST_DOWNLOAD_ONLY = ("raw.githubusercontent.com", "githubusercontent.com", "amazonaws.com", "storage.googleapis.com")
+DOC_HOSTS = ("github.com", "npmjs.com", "nodejs.org", "developer.mozilla.org", "w3.org", "ecma-international.org",
+             "opensource.org", "apache.org", "python.org", "readthedocs.io", "stackoverflow.com", "wikipedia.org",
+             "snapcraft.io", "microsoft.com", "apple.com", "mozilla.org", "example.com", "localhost", "semver.org",
+             "spdx.org", "json-schema.org", "creativecommons.org", "gnu.org", "tc39.es", "whatwg.org", "chromium.org",
+             "googlesource.com", "v8.dev", "bit.ly", "git.io")
+
+
+def _host_in(host: str | None, hosts: tuple[str, ...]) -> bool:
+    if not host:
+        return False
+    host = host.lower().split(":")[0]
+    return any(host == h or host.endswith("." + h) for h in hosts)
+
+
+def host_trusted(host: str | None) -> bool:
+    return _host_in(host, TRUSTED_HOSTS)
+
+
+def file_hosts_benign(src: str) -> bool:
+    """True when every URL in a file points at a registry, release or documentation host: a call with a
+    computed URL in such a file is almost certainly fetching a binary or metadata, not phoning home."""
+    hosts = {url_host(m.group(0)) for m in URL_RE.finditer(src[:2_000_000])}
+    hosts.discard(None)
+    return bool(hosts) and all(_host_in(h, TRUSTED_HOSTS + DOC_HOSTS) for h in hosts)
+
+
+BENIGN_TOOLS = {"npm", "npx", "node", "yarn", "pnpm", "bun", "node-gyp", "node-gyp-build", "prebuild-install", "node-pre-gyp",
+                "prebuildify", "cmake-js", "make", "gmake", "cmake", "ninja", "gcc", "g++", "cc", "c++", "clang", "clang++",
+                "cl", "cl.exe", "msbuild", "link", "ld", "ar", "strip", "python", "python3", "py", "pip", "pip3", "git",
+                "sw_vers", "uname", "ldd", "getconf", "xcrun", "xcode-select", "xcodebuild", "lipo", "codesign",
+                "install_name_tool", "otool", "pkg-config", "which", "where", "where.exe", "tar", "unzip", "rm", "mkdir",
+                "cp", "mv", "ln", "touch", "echo", "cd", "test", "true", "go", "cargo", "rustc", "rustup", "java",
+                "javac", "mvn", "gradle", "dotnet", "swift", "tsc", "husky", "patch-package", "opencollective",
+                "opencollective-postinstall", "is-ci", "node-gyp.cmd", "npm.cmd", "yarn.cmd", "cmd", "cmd.exe",
+                "reg", "reg.exe", "wmic", "lsb_release", "ldconfig", "brew", "apt-get", "dpkg", "rpm", "sysctl",
+                "nproc", "chmod", "electron", "esbuild", "prisma", "playwright", "cypress", "sentry-cli", "protoc",
+                "patch", "sed", "grep", "cat", "ls", "env", "setup.py", "maturin", "meson", "gfortran", "f2py"}
+NET_TOOLS_RE = re.compile(r"(?:^|[|;&`(]\s*|\$\(\s*|\bsudo\s+)(?:/\S*/)?(curl|wget|nc|ncat|netcat|socat|nslookup|dig|host|"
+                          r"ping|telnet|ftp|tftp|scp|ssh|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|bitsadmin|certutil)"
+                          r"(?:\.exe)?(?=\s|$|[|;&)])", re.I | re.M)
+RISKY_CMD_RE = re.compile(r"base64\s+(-d|--decode)|powershell.*-(e|enc|encodedcommand)\b|\|\s*(ba)?sh\b|"
+                          r"/dev/tcp/|mkfifo|chmod\s+\+x\s+/tmp|\b(whoami|hostname|ifconfig|printenv)\b|"
+                          r"crontab|schtasks|reg\s+add|launchctl|systemctl\s+enable|rm\s+-rf\s+[~/]", re.I)
+
+
+def classify_command(cmd: str | None) -> str:
+    """'risky' (network tools, decode-and-run, recon, persistence), 'benign' (build tools and package
+    managers), or 'unknown' (computed command, or a program we do not know)."""
+    if not cmd or not cmd.strip():
+        return "unknown"
+    if NET_TOOLS_RE.search(cmd) or RISKY_CMD_RE.search(cmd) or DOWNLOAD_EXEC_RE.search(cmd):
+        return "risky"
+    first = cmd.strip().split()[0].strip("'\"").replace("\\", "/").rsplit("/", 1)[-1].lower()
+    if first.endswith((".exe", ".cmd", ".bat")) and first.rsplit(".", 1)[0] in BENIGN_TOOLS:
+        return "benign"
+    if first in BENIGN_TOOLS or re.fullmatch(r"python\d(\.\d+)?", first):
+        return "benign"
+    return "unknown"
+
+
+_NOT_SECRET_ENV = re.compile(r"^(npm_config_|npm_package_|npm_lifecycle|npm_node_|npm_execpath|INIT_CWD)|_PROXY$|^NO_PROXY$|"
+                             r"_VERSION$|_PATH$|_DIR$|_HOME$|_URL_BASE$|^GITHUB_(ACTIONS|WORKSPACE|REF|SHA|RUN_\w+|EVENT_NAME|"
+                             r"REPOSITORY|SERVER_URL|ACTOR|JOB|WORKFLOW|HEAD_REF|BASE_REF|OUTPUT|ENV|STEP_SUMMARY|PATH)$|"
+                             r"^AWS_(REGION|DEFAULT_REGION|PROFILE|EXECUTION_ENV|LAMBDA_\w+)$|AUTHOR|_AUTHORITY$|COOKIECUTTER",
+                             re.I)
+_SECRETY_NPM = re.compile(r"(_auth|token|password|_authtoken)$", re.I)
+
+
+def is_secret_env(name: str) -> bool:
+    if not name or not SECRET_ENV_RE.search(name):
+        return False
+    if _NOT_SECRET_ENV.search(name) and not _SECRETY_NPM.search(name):
+        return False
+    return True

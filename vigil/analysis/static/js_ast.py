@@ -15,10 +15,18 @@ from tree_sitter import Language, Node, Parser
 
 from .. import patterns as P
 from .collector import Collector
-from .python_ast import exfil_labels
+from ...models import Severity
+from .python_ast import exfil_labels, token_flow
 
 JS = Language(tsjs.language())
-_parser = Parser(JS)
+_tls = __import__("threading").local()
+
+
+def _get_parser() -> Parser:
+    p = getattr(_tls, "parser", None)
+    if p is None:
+        p = _tls.parser = Parser(JS)
+    return p
 
 SHELL = {"child_process.exec", "child_process.execSync", "child_process.spawn", "child_process.spawnSync",
          "child_process.execFile", "child_process.execFileSync", "child_process.fork", "shelljs.exec", "execa",
@@ -83,6 +91,8 @@ def js_unescape(s: str) -> str:
 class JSAnalyzer:
     def __init__(self, path: str, src: str, context: str, col: Collector, depth: int = 0) -> None:
         self.path, self.src, self.base_ctx, self.col, self.depth = path, src, context, col, depth
+        self._benign_hosts: bool | None = None
+        self._bundle: bool | None = None
         self.b = src.encode("utf-8", errors="replace")
         self.lines = src.splitlines()
         self.aliases: dict[str, str] = {}
@@ -90,6 +100,8 @@ class JSAnalyzer:
         self.scope: dict[int, int] = {}
         self.taint: dict[tuple[int, str], set[str]] = {}
         self.summaries: dict[str, set[str]] = {}
+        self.local_funcs: set[str] = set()
+        self.const_strings: dict[str, str] = {}
         self.relative_requires: set[str] = set()
         self.requires: set[str] = set()
         self.funcs: dict[str, Node] = {}
@@ -140,6 +152,10 @@ class JSAnalyzer:
                 v = self.strval(x)
                 if v is None and x.type == "template_string":
                     v = js_unescape(self.text(x)[1:-1])
+                if v:
+                    out.append(v)
+            elif x.type == "identifier" and self.const_strings:
+                v = self.const_strings.get(self.text(x))
                 if v:
                     out.append(v)
         return out
@@ -351,8 +367,10 @@ class JSAnalyzer:
         q = (self.qn(fn) or "") if self.rooted(fn) else ""
         args = n.child_by_field_name("arguments")
         labels: set[str] = set()
-        if q in RECON or q in RECON_LABEL_ONLY:
+        if q in RECON:
             labels.add("recon")
+        elif q in RECON_LABEL_ONLY:
+            labels.add("platform")  # OS/arch: needed to pick a binary, not sensitive on its own
         if q in DECODE or q.endswith((".inflateSync", ".gunzipSync", "createDecipheriv")):
             labels.add("decoded")
         if q in ("Buffer.from", "Buffer.alloc") and args is not None and args.named_child_count >= 2:
@@ -380,7 +398,7 @@ class JSAnalyzer:
         p = n.parent
         if p is not None and p.type in ("member_expression", "subscript_expression") and p.child_by_field_name("object") == n:
             key = self.text(p.child_by_field_name("property") or p.child_by_field_name("index")).strip("'\"`")
-            if P.SECRET_ENV_RE.search(key):
+            if P.is_secret_env(key):
                 return {"envsecret"}
             return set()
         if p is not None and p.type in ("assignment_expression", "augmented_assignment_expression") and p.child_by_field_name("left") == n:
@@ -406,6 +424,12 @@ class JSAnalyzer:
                     out |= self.taint.get((0, txt), set())
             elif t == "call_expression":
                 out |= self.call_labels(x)
+                fn = x.child_by_field_name("function")
+                if fn is not None and fn.type == "identifier" and self.text(fn) in self.local_funcs:
+                    # the package's own helper: part of what goes in may come out, but not the whole environment
+                    sub_labels = self.expr_labels(x.child_by_field_name("arguments"))
+                    out |= {("envpart" if v == "env" else v) for v in sub_labels}
+                    continue
             elif t in FUNC_TYPES:
                 continue
             stack.extend(x.children)
@@ -415,10 +439,19 @@ class JSAnalyzer:
         assigns: list[tuple[Node, Node, Node]] = []  # (anchor, target, value)
         returns: list[tuple[str, Node]] = []
         for n in self.walk(root):
+            if n.type in ("function_declaration", "generator_function_declaration"):
+                nm = n.child_by_field_name("name")
+                if nm is not None:
+                    self.local_funcs.add(self.text(nm))
             if n.type == "variable_declarator":
                 v = n.child_by_field_name("value")
                 if v is not None:
                     assigns.append((n, n.child_by_field_name("name"), v))
+                    lit = self.strval(v) if v.type in ("string", "template_string") else None
+                    if lit:
+                        self.const_strings[self.text(n.child_by_field_name("name"))] = lit
+                    if v.type in FUNC_TYPES:
+                        self.local_funcs.add(self.text(n.child_by_field_name("name")))
             elif n.type in ("assignment_expression", "augmented_assignment_expression"):
                 assigns.append((n, n.child_by_field_name("left"), n.child_by_field_name("right")))
             elif n.type in ("for_in_statement",):
@@ -480,7 +513,7 @@ class JSAnalyzer:
         if len(self.b) > 3_000_000:
             self.light_scan()
             return
-        tree = _parser.parse(self.b)
+        tree = _get_parser().parse(self.b)
         root = tree.root_node
         self.collect_aliases(root)
         self.assign_contexts(root)
@@ -516,9 +549,24 @@ class JSAnalyzer:
         if p.type == "arguments":
             call = p.parent
             fq = self.qn(call.child_by_field_name("function")) if call is not None else ""
-            return bool(fq) and (fq.startswith(("JSON.stringify", "Object.keys", "Object.entries", "Object.values",
-                                                "Buffer.from", "querystring.stringify", "btoa")) or fq.startswith(NET_PREFIX))
-        if p.type in ("pair", "array", "object"):
+            return bool(fq) and (fq.startswith(("JSON.stringify", "Buffer.from", "querystring.stringify", "btoa",
+                                                "util.inspect")) or fq.startswith(NET_PREFIX))
+        if p.type == "object" and n.parent is not None and n.parent.type == "spread_element":
+            # {...process.env, FOO: 1}: copying the environment, usually for a child process; flows of the copy
+            # into network sinks are still caught by taint tracking
+            holder = p.parent
+            while holder is not None and holder.type == "parenthesized_expression":
+                holder = holder.parent
+            if holder is not None and holder.type == "arguments":
+                call = holder.parent
+                fq = self.qn(call.child_by_field_name("function")) if call is not None else ""
+                return bool(fq) and (fq.startswith(("JSON.stringify", "Buffer.from", "querystring.stringify", "btoa"))
+                                     or fq.startswith(NET_PREFIX))
+            return False
+        if p.type == "pair":
+            key = self.text(p.child_by_field_name("key")).strip("'\"`").lower()
+            return "env" not in key
+        if p.type in ("array", "object"):
             return True
         return False
 
@@ -530,13 +578,24 @@ class JSAnalyzer:
         arglist = args.named_children if args is not None else []
 
         if q in SHELL or (q.startswith("child_process.") and q.split(".")[-1] in ("exec", "execSync", "spawn", "spawnSync", "execFile", "execFileSync")):
+            first = arglist[0] if arglist else None
             cmd = " ".join(self.strings_in(args)) if args is not None else ""
-            self.hit("EXEC-SHELL", n, 0.8, target=q, detail=cmd[:300] or None)
-            if cmd and self.col.recurse and self.depth < 3:
+            lead = self.strval(first) if first is not None else None
+            if lead is None and first is not None and first.type == "identifier" and self.text(first) in self.const_strings:
+                lead = self.const_strings[self.text(first)]
+            kind = P.classify_command(cmd if lead is not None or first is None or first.type == "template_string" else None)
+            if kind == "unknown" and lead is None and first is not None and first.type != "template_string":
+                kind = "computed"
+            cap = {"benign": Severity.low, "unknown": Severity.medium, "computed": Severity.medium}.get(kind)
+            self.hit("EXEC-SHELL", n, 0.8 if kind == "risky" else 0.6, target=q, detail=cmd[:300] or None, cap=cap)
+            shellish = q.endswith(("exec", "execSync")) or q in SHELL and not q.endswith(("spawn", "spawnSync", "execFile", "execFileSync")) \
+                or (lead or "").rsplit("/", 1)[-1] in ("sh", "bash", "zsh", "dash", "cmd", "cmd.exe", "powershell", "pwsh") \
+                or re.search(r"shell\s*:\s*true", self.text(args) if args is not None else "")
+            if cmd and shellish and self.col.recurse and self.depth < 3:
                 self.col.recurse(f"{self.path} -> shell@L{self.line(n)}", cmd, "sh", ctx, self.depth + 1)
             labels = set().union(*(self.expr_labels(a) for a in arglist)) if arglist else set()
             ex = exfil_labels(labels, ctx)
-            if ex and re.search(r"\b(curl|wget|nc|nslookup|dig|ping|Invoke-WebRequest)\b", cmd + self.text(args)):
+            if ex and P.NET_TOOLS_RE.search(cmd):
                 self.hit("EXFIL-FLOW", n, 0.85, labels=ex, target="shell command")
 
         if q in EXEC or (fn is not None and self.text(fn) in ("eval", "Function", "(0, eval)")) or \
@@ -548,8 +607,13 @@ class JSAnalyzer:
                     self.col.recurse(f"{self.path} -> eval@L{self.line(n)}", lit, "js", ctx, self.depth + 1)
             elif first is not None:
                 labels = set().union(*(self.expr_labels(a) for a in arglist))
-                if "decoded" in labels:
-                    self.hit("OBF-EXEC-DECODED", n, 0.92, target=q)
+                direct = any(c.type == "call_expression" and ("decoded" in self.call_labels(c))
+                             for a in arglist for c in self.walk(a))
+                if "decoded" in labels and (direct or not self.bundle_like()):
+                    self.hit("OBF-EXEC-DECODED", n, 0.92 if direct else 0.75, target=q)
+                elif "decoded" in labels:
+                    # in large single-scope bundles taint is coarse: report the eval, not a proven decode-and-run
+                    self.hit("EXEC-DYNAMIC", n, 0.55, target=q, detail="value may come from decoded data (bundled file)")
                 elif not (q == "Function" and all(a.type in ("string", "template_string") for a in arglist)):
                     self.hit("EXEC-DYNAMIC", n, 0.55, target=q)
             if args is not None:
@@ -576,8 +640,10 @@ class JSAnalyzer:
             self.network_hit(n, q, url)
             labels = set().union(*(self.expr_labels(a) for a in arglist)) if arglist else set()
             ex = exfil_labels(labels, ctx)
-            if ex:
-                self.hit("EXFIL-FLOW", n, 0.88, labels=ex, target=P.url_host(url) if url else q)
+            host = P.url_host(url) if url and "://" in url else None
+            skip, cap = token_flow(ex, host) if ex else (True, None)
+            if ex and not skip:
+                self.hit("EXFIL-FLOW", n, 0.6 if cap else 0.88, labels=ex, target=host or q, cap=cap)
 
         if q in DNS and arglist:
             labels = self.expr_labels(arglist[0])
@@ -630,7 +696,21 @@ class JSAnalyzer:
                 self.hit("NET-RAW-IP", n, 0.8, target=ip)
                 return
         host = P.url_host(url) if url and "://" in url else None
-        self.hit("NET-CALL", n, 0.7, target=host or q, host=host, detail=url[:200] if url else None)
+        self.hit("NET-CALL", n, 0.7, target=host or q, host=host, detail=url[:200] if url else None,
+                 cap=self.net_cap(host))
+
+    def bundle_like(self) -> bool:
+        if self._bundle is None:
+            lines = self.src.count("\n") + 1
+            self._bundle = len(self.src) > 150_000 or len(self.src) / lines > 250
+        return self._bundle
+
+    def net_cap(self, host: str | None):
+        if host:
+            return Severity.low if P.host_trusted(host) else None
+        if self._benign_hosts is None:
+            self._benign_hosts = P.file_hosts_benign(self.src)
+        return Severity.low if self._benign_hosts else Severity.medium
 
     def visit_string(self, n: Node) -> None:
         s = self.strval(n)
@@ -642,10 +722,12 @@ class JSAnalyzer:
         for ind, kind in P.ioc_match(s):
             if kind not in P.WEAK_IOC:
                 self.hit("NET-IOC", n, 0.75, target=ind, detail=kind)
+        doc_like = "\n" in s or s[:1].isspace() or "```" in s or len(s) > 400 or bool(re.match(r"^(#|\*|-|\$ |>)", s))
         for rule, m in P.string_indicators(s):
             if rule in ("COLLECT-SECRET-FILE", "PERSIST"):
                 continue
-            self.hit(rule, n, 0.65, target=m)
+            self.hit(rule, n, 0.45 if doc_like else 0.65, target=m,
+                     cap=Severity.medium if (doc_like or rule == "NET-DOWNLOAD-EXEC") else None)
         if len(s) >= 120:
             dec = P.try_decode(s)
             if dec:

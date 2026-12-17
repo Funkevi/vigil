@@ -43,6 +43,10 @@ class Collector:
             confidence: float = 0.75, **evidence) -> None:
         sev = evidence.pop("severity", None)
         title = evidence.pop("title", None)
+        cap = evidence.pop("cap", None)
+        if cap is not None:  # lower (never raise) the rule's severity for this context
+            default = sev or rules.RULES[rule_id].severity(context)
+            sev = cap if cap.rank < default.rank else default
         self.add(rules.make(rule_id, context, file=file, line=line, snippet=snippet, confidence=confidence,
                             severity=sev, title=title, evidence={k: v for k, v in evidence.items() if v is not None}))
 

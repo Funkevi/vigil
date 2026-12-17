@@ -12,9 +12,11 @@ PyPI: PEP 740 attestations from the Integrity API, verified with
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import re
+import threading
 from pathlib import Path
 from urllib.parse import quote
 
@@ -45,13 +47,17 @@ def _patch_sigstore_dirs() -> None:
     tuf._get_dirs = _get_dirs  # type: ignore[attr-defined]
 
 
+_VERIFY_LOCK = threading.RLock()  # sigstore's verifier and TUF cache are not thread-safe
+
+
 def verifier():
     global _verifier
-    if _verifier is None:
-        _patch_sigstore_dirs()
-        from sigstore.verify import Verifier
-        _verifier = Verifier.production()
-    return _verifier
+    with _VERIFY_LOCK:
+        if _verifier is None:
+            _patch_sigstore_dirs()
+            from sigstore.verify import Verifier
+            _verifier = Verifier.production()
+        return _verifier
 
 
 def _norm_repo(url: str | None) -> str | None:
@@ -158,7 +164,8 @@ async def verify_npm(meta: PackageMeta, art: Artifact) -> ProvenanceResult:
         from sigstore.models import Bundle
         from sigstore.verify import policy
         bundle = Bundle.from_json(json.dumps(att["bundle"]))
-        _ptype, payload = verifier().verify_dsse(bundle, policy.UnsafeNoOp())
+        with _VERIFY_LOCK:
+            _ptype, payload = verifier().verify_dsse(bundle, policy.UnsafeNoOp())
         stmt = json.loads(payload)
         ci = _cert_info(bundle.signing_certificate)
         try:
@@ -169,10 +176,14 @@ async def verify_npm(meta: PackageMeta, art: Artifact) -> ProvenanceResult:
 
     try:
         stmt, ci, idx = await asyncio.to_thread(_do)
-    except Exception as e:  # verification failure is a security signal
+    except Exception as e:  # verification failure is a security signal...
+        res.details.append(str(e)[:500])
+        if UNSUPPORTED_RE.search(str(e)):
+            # ...unless the bundle simply uses a format this verifier does not implement yet
+            _unverified_claims(res, att, art.sha512)
+            return res
         res.status = "failed"
         res.summary = f"Sigstore verification failed: {str(e)[:200]}"
-        res.details.append(str(e)[:500])
         return res
     subjects = stmt.get("subject") or []
     digest_ok = any((s.get("digest") or {}).get("sha512") == art.sha512 for s in subjects)
@@ -227,7 +238,8 @@ async def verify_pypi(meta: PackageMeta, arts: list[Artifact]) -> ProvenanceResu
             for bundle in prov.attestation_bundles:
                 pub = bundle.publisher
                 for att in bundle.attestations:
-                    ptype, pred = att.verify(pub, Distribution(name=art.filename, digest=art.sha256))
+                    with _VERIFY_LOCK:
+                        ptype, pred = att.verify(pub, Distribution(name=art.filename, digest=art.sha256))
                     idx = None
                     try:
                         tlog = att.verification_material.transparency_entries[0]
@@ -240,6 +252,12 @@ async def verify_pypi(meta: PackageMeta, arts: list[Artifact]) -> ProvenanceResu
         try:
             verified = await asyncio.to_thread(_do)
         except Exception as e:
+            res.details.append(str(e)[:500])
+            if UNSUPPORTED_RE.search(str(e)):
+                res.status = "unsupported"
+                res.summary = ("Signed attestations are present, but they use a format this verifier cannot check yet. "
+                               "This is not evidence of tampering.")
+                return res
             res.status = "failed"
             res.summary = f"Attestation for {art.filename} failed verification: {str(e)[:200]}"
             return res
@@ -286,6 +304,27 @@ async def verify(meta: PackageMeta | None, arts: list[Artifact]) -> ProvenanceRe
     except Exception as e:  # never let provenance break a scan
         log.exception("provenance error")
         return ProvenanceResult(status="error", summary=f"Provenance check error: {e}"[:200])
+
+
+UNSUPPORTED_RE = re.compile(r"not supported|only supported|unsupported|not implemented|unknown (bundle|media|kind|version)|"
+                            r"NotImplemented|unrecognized", re.I)
+
+
+def _unverified_claims(res: ProvenanceResult, att: dict, sha512: str | None) -> None:
+    """Read (without trusting) what an attestation we cannot verify claims, so the user still sees it."""
+    res.status = "unsupported"
+    res.summary = ("Signed provenance is present, but it uses a newer Sigstore format this verifier cannot check yet. "
+                   "Claims below are shown unverified; this is not evidence of tampering.")
+    try:
+        env = (att.get("bundle") or {}).get("dsseEnvelope") or {}
+        stmt = json.loads(base64.b64decode(env.get("payload", "")))
+        subjects = stmt.get("subject") or []
+        res.subject_digest_match = any((s.get("digest") or {}).get("sha512") == sha512 for s in subjects)
+        info = _slsa_from_predicate(stmt.get("predicate") or {}, res.predicate_type or "")
+        res.builder, res.source_repo = info.get("builder"), info.get("repo")
+        res.source_commit, res.source_ref, res.workflow = info.get("commit"), info.get("ref"), info.get("workflow")
+    except Exception:
+        pass
 
 
 def provenance_findings(p: ProvenanceResult, meta: PackageMeta | None) -> list[Finding]:

@@ -1,0 +1,55 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vigil-scanner"
+version = "0.1.0"
+description = "Supply-chain attack detector for npm and PyPI: static AST analysis, gVisor sandbox detonation, typosquatting and dependency-confusion detection, Sigstore/SLSA provenance and SBOMs."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [{ name = "Funkevi" }]
+keywords = ["supply-chain", "security", "npm", "pypi", "malware", "sbom", "sigstore", "slsa", "typosquatting"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Topic :: Security",
+  "Intended Audience :: Developers",
+]
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.29",
+  "httpx>=0.27",
+  "pydantic>=2.6",
+  "typer>=0.12",
+  "rich>=13",
+  "tree-sitter>=0.23",
+  "tree-sitter-javascript>=0.23",
+  "rapidfuzz>=3",
+  "packaging>=24",
+  "semantic_version>=2.10",
+  "pyyaml>=6",
+  "sigstore>=3",
+  "pypi-attestations>=0.0.20",
+  "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "cyclonedx-python-lib>=7"]
+eval = ["pyzipper>=0.3"]
+
+[project.scripts]
+vigil = "vigil.cli:app"
+
+[project.urls]
+Homepage = "https://github.com/Funkevi/vigil"
+
+[tool.setuptools.packages.find]
+include = ["vigil*"]
+
+[tool.setuptools.package-data]
+vigil = ["data/*.tsv", "data/*.txt", "data/*.json", "web/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

@@ -16,6 +16,7 @@ What it does, per file:
 from __future__ import annotations
 
 import ast
+import warnings
 import re
 
 from ...models import Severity
@@ -51,14 +52,16 @@ NET_EXCLUDE = ("requests.exceptions", "requests.utils", "requests.structures", "
                "http.client.responses", "httpx.Timeout", "httpx.Limits")
 DNS_FUNCS = {"socket.gethostbyname", "socket.gethostbyname_ex", "socket.getaddrinfo", "dns.resolver.resolve",
              "dns.resolver.query", "dns.resolver.Resolver"}
-RECON_FUNCS = {"socket.gethostname", "platform.node", "platform.uname", "getpass.getuser", "os.getlogin", "os.uname",
+PLATFORM_FUNCS = {"platform.uname", "os.uname", "platform.system", "platform.machine", "platform.platform",
+                  "platform.release", "platform.version", "platform.architecture", "platform.python_version"}
+RECON_FUNCS = {"socket.gethostname", "platform.node", "getpass.getuser", "os.getlogin",
                "uuid.getnode", "socket.getfqdn", "os.path.expanduser", "pathlib.Path.home", "requests.get.ipify"}
 FILE_FUNCS = {"open", "io.open", "codecs.open", "pathlib.Path", "os.listdir", "os.walk", "glob.glob", "shutil.copy",
               "shutil.copyfile", "shutil.copy2", "shutil.copytree", "os.path.join", "os.path.expanduser",
               "os.path.exists", "os.scandir", "sqlite3.connect", "shutil.make_archive", "zipfile.ZipFile"}
 NATIVE_RE = re.compile(r"(VirtualAlloc|VirtualProtect|CreateThread|RtlMoveMemory|WriteProcessMemory|"
                        r"CreateRemoteThread|NtAllocateVirtualMemory|mprotect|PROT_EXEC)")
-SECRET_LABELS = {"env", "secret", "recon", "envsecret"}
+SECRET_LABELS = {"env", "secret", "recon", "envsecret", "envpart"}
 TAINT_SOURCE_RE = re.compile(r"environ|getenv|gethostname|getuser|getlogin|platform\.|uname|getnode|getfqdn|expanduser|"
                              r"b64decode|decompress|unhexlify|fromhex|marshal|pickle|open\(|read_text|read_bytes|Path\(")
 TAINT_SINK_RE = re.compile(r"request|urlopen|urllib|socket|http|smtp|ftp|telnet|paramiko|websocket|curl|dns|exec\(|"
@@ -75,6 +78,16 @@ def exfil_labels(labels: set[str], ctx: str) -> list[str]:
     if ctx == "runtime":
         hit = hit & {"env", "secret"}
     return sorted(hit)
+def token_flow(ex: list[str], host: str | None) -> tuple[bool, "Severity | None"]:
+    """A flow carrying only specific named tokens (GITHUB_TOKEN, ...) is normal API use when it goes to a
+    trusted host, and uncertain when the destination is computed. Returns (skip, severity cap)."""
+    if set(ex) - {"envsecret"}:
+        return False, None
+    if host and P.host_trusted(host):
+        return True, None
+    return (False, None) if host else (False, Severity.medium)
+
+
 HOOK_CMDS = {"install", "develop", "egg_info", "sdist", "bdist_egg", "easy_install"}
 
 
@@ -93,11 +106,13 @@ def _is_main_guard(test: ast.AST) -> bool:
 class PythonAnalyzer:
     def __init__(self, path: str, src: str, context: str, col: Collector, depth: int = 0) -> None:
         self.path, self.src, self.base_ctx, self.col, self.depth = path, src, context, col, depth
+        self._benign_hosts: bool | None = None
         self.lines = src.splitlines()
         self.aliases: dict[str, str] = {}
         self.ctx: dict[int, str] = {}
         self.scope_of: dict[int, int] = {}
         self.local_funcs: dict[str, ast.AST] = {}
+        self.const_strings: dict[str, str] = {}
         self.summaries: dict[str, set[str]] = {}
         self.taint: dict[tuple[int, str], set[str]] = {}
         self.imports: set[str] = set()
@@ -134,11 +149,34 @@ class PythonAnalyzer:
     # ------------------------------------------------------------------ passes
     def run(self) -> None:
         try:
-            tree = ast.parse(self.src)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                tree = ast.parse(self.src)
         except (SyntaxError, ValueError, RecursionError, MemoryError):
             self.fallback()
             return
         self.nodes = list(ast.walk(tree))  # walk once, reuse everywhere
+        counts: dict[str, int] = {}
+        self.const_strings = {}
+        for n in self.nodes:
+            if isinstance(n, ast.Assign):
+                for t in n.targets:
+                    if isinstance(t, ast.Name):
+                        counts[t.id] = counts.get(t.id, 0) + 1
+                        v = _const_str(n.value)
+                        if v and isinstance(v, str):
+                            self.const_strings[t.id] = v
+        self.const_strings = {k: v for k, v in self.const_strings.items() if counts.get(k) == 1}  # assigned once
+        self.own_funcs = {n.name for n in self.nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        self.file_vars = set()
+        for n in self.nodes:
+            if isinstance(n, ast.withitem) and isinstance(n.context_expr, ast.Call) and isinstance(n.optional_vars, ast.Name) \
+                    and self.qn(n.context_expr.func) in ("open", "io.open", "codecs.open"):
+                self.file_vars.add(n.optional_vars.id)
+            elif isinstance(n, ast.Assign) and isinstance(n.value, ast.Call) and self.qn(n.value.func) in ("open", "io.open", "codecs.open"):
+                self.file_vars |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+        self.shadowed = {n.name if not isinstance(n, ast.arg) else n.arg for n in self.nodes
+                         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.arg))} & {"eval", "exec", "compile"}
         self.collect_imports(tree)
         self.assign_contexts(tree)
         if TAINT_SOURCE_RE.search(self.src) and TAINT_SINK_RE.search(self.src):
@@ -242,13 +280,15 @@ class PythonAnalyzer:
         labels: set[str] = set()
         if q in ("os.getenv", "os.environ.get", "os.environb.get") and call.args:
             key = _const_str(call.args[0])
-            if key is None or P.SECRET_ENV_RE.search(key):
+            if key is None or P.is_secret_env(key):
                 labels.add("envsecret")
         elif q in ("os.environ.copy", "os.environ.items", "os.environ.keys", "os.environ.values", "dict") and (
                 q != "dict" or any(self.qn(a) == "os.environ" for a in call.args)):
             labels.add("env")
         elif q in RECON_FUNCS:
             labels.add("recon")
+        elif q.startswith(NET_PREFIXES) and not q.startswith(NET_EXCLUDE) and q.rsplit(".", 1)[-1] in NET_VERBS:
+            labels.add("netdata")  # response of a network request
         elif q in DECODE_FUNCS or q.endswith((".b64decode", ".decompress", ".unhexlify", ".fromhex")):
             labels.add("decoded")
         elif q in FILE_FUNCS or q.endswith((".read_text", ".read_bytes")):
@@ -273,12 +313,19 @@ class PythonAnalyzer:
                 continue
             elif isinstance(n, ast.Subscript) and self.qn(n.value) == "os.environ":
                 key = _const_str(n.slice)
-                if key is None or P.SECRET_ENV_RE.search(key):
+                if key is None or P.is_secret_env(key):
                     out.add("envsecret")
                 continue
             elif isinstance(n, ast.Call):
                 out |= self.call_source_labels(n)
                 fq = self.qn(n.func) or ""
+                if fq in self.own_funcs:
+                    # the package's own helper: assume part of what goes in comes out, but not the whole environment
+                    sub_labels: set[str] = set()
+                    for a in list(n.args) + [k.value for k in n.keywords]:
+                        sub_labels |= self.expr_labels(a, scope)
+                    out |= {("envpart" if x == "env" else x) for x in sub_labels}
+                    continue
                 if isinstance(n.func, ast.Attribute) and not fq.startswith(("os.environ", "os.getenv")):
                     stack.append(n.func.value)  # x.read(), x.decode()
                 stack.extend(n.args)
@@ -342,6 +389,8 @@ class PythonAnalyzer:
             s = _const_str(n)
             if s:
                 out.append(s)
+            elif isinstance(n, ast.Name) and n.id in self.const_strings:
+                out.append(self.const_strings[n.id])
         return out
 
     def url_in(self, call: ast.Call) -> str | None:
@@ -373,14 +422,18 @@ class PythonAnalyzer:
                                                                "subprocess.DEVNULL", "subprocess.STDOUT",
                                                                "subprocess.TimeoutExpired", "subprocess.list2cmdline")):
             cmd = " ".join(self.strings_in(call))[:2000]
-            self.hit("EXEC-SHELL", call, 0.8, target=q, detail=cmd[:300] or None)
+            first = call.args[0] if call.args else None
+            literal = first is not None and (isinstance(first, (ast.List, ast.Tuple, ast.JoinedStr)) or _const_str(first) is not None)
+            kind = P.classify_command(cmd) if literal or first is None else "computed"
+            cap = {"benign": Severity.low, "unknown": Severity.medium, "computed": Severity.medium}.get(kind)
+            self.hit("EXEC-SHELL", call, 0.8 if kind == "risky" else 0.6, target=q, detail=cmd[:300] or None, cap=cap)
             if cmd and self.col.recurse and self.depth < 3:
                 self.col.recurse(f"{self.path} -> shell@L{call.lineno}", cmd, "sh", ctx, self.depth + 1)
             labels = set()
             for a in list(call.args) + [k.value for k in call.keywords if k.arg != "env"]:
                 labels |= self.expr_labels(a, scope)
             ex = exfil_labels(labels, ctx)
-            if ex and re.search(r"\b(curl|wget|nc|nslookup|dig|ping)\b", cmd):
+            if ex and P.NET_TOOLS_RE.search(cmd):
                 self.hit("EXFIL-FLOW", call, 0.85, labels=ex, target="shell command")
 
         if q in EXEC_FUNCS and call.args:
@@ -391,10 +444,24 @@ class PythonAnalyzer:
                     self.col.recurse(f"{self.path} -> exec@L{call.lineno}", lit, "py", ctx, self.depth + 1)
             else:
                 labels = self.expr_labels(arg, scope)
+                bad_kw = any(k.arg not in (None, "globals", "locals", "closure") for k in call.keywords)
                 if "decoded" in labels:
                     self.hit("OBF-EXEC-DECODED", call, 0.92, target=q)
-                elif q != "compile":
-                    self.hit("EXEC-DYNAMIC", call, 0.6, target=q)
+                elif q != "compile" and not bad_kw and q not in self.shadowed:
+                    reads_file = any(isinstance(x, ast.Call) and self.qn(x.func) in ("open", "io.open", "codecs.open",
+                                                                                      "pathlib.Path.read_text")
+                                     or (isinstance(x, ast.Attribute) and x.attr in ("read_text", "read_bytes"))
+                                     or (isinstance(x, ast.Attribute) and x.attr in ("read", "readlines")
+                                         and isinstance(x.value, ast.Name) and x.value.id in self.file_vars)
+                                     for x in ast.walk(arg))
+                    if "netdata" in labels:
+                        self.hit("NET-DOWNLOAD-EXEC", call, 0.9, target=q, detail="executes code fetched from the network")
+                        reads_file = False
+                    elif not labels and not reads_file:
+                        reads_file = None  # computed locally: suspicious, but not proof
+                    # exec(open("pkg/version.py").read()) is the classic way to read a version number
+                    self.hit("EXEC-DYNAMIC", call, 0.45 if reads_file else 0.6, target=q,
+                             cap=Severity.low if reads_file else (Severity.medium if reads_file is None else None))
             self.try_literal_payloads(call, ctx)
 
         if q.startswith(NET_PREFIXES) and not q.startswith(NET_EXCLUDE) and q.rsplit(".", 1)[-1] in NET_VERBS:
@@ -406,8 +473,10 @@ class PythonAnalyzer:
             if isinstance(call.func, ast.Attribute):
                 labels |= self.expr_labels(call.func.value, scope)  # sock.send(...) where sock tainted? keep
             ex = exfil_labels(labels, ctx)
-            if ex:
-                self.hit("EXFIL-FLOW", call, 0.88, labels=ex, target=url or q)
+            host = P.url_host(url) if url and "://" in url else None
+            skip, cap = token_flow(ex, host) if ex else (True, None)
+            if ex and not skip:
+                self.hit("EXFIL-FLOW", call, 0.6 if cap else 0.88, labels=ex, target=host or url or q, cap=cap)
         elif isinstance(call.func, ast.Attribute) and call.func.attr in ("send", "sendall", "sendto", "write", "post", "put"):
             # method sinks on objects we can't resolve (sock.send(data))
             base_q = self.qn(call.func.value) or ""
@@ -431,9 +500,9 @@ class PythonAnalyzer:
         # environment
         if q in ("os.getenv", "os.environ.get") and call.args:
             key = _const_str(call.args[0])
-            if key and P.SECRET_ENV_RE.search(key):
+            if key and P.is_secret_env(key):
                 self.hit("COLLECT-ENV-SECRET", call, 0.7, target=key)
-        if q in ("json.dumps", "str", "repr", "dict", "pickle.dumps", "base64.b64encode", "print", "list") and any(
+        if q in ("json.dumps", "str", "repr", "pickle.dumps", "base64.b64encode", "print", "urllib.parse.urlencode") and any(
                 self.qn(a) in ("os.environ", "os.environ.items", "os.environ.copy") or
                 (isinstance(a, ast.Call) and self.qn(a.func) in ("os.environ.items", "os.environ.copy")) for a in call.args):
             self.hit("COLLECT-ENV-DUMP", call, 0.8, target=q)
@@ -476,7 +545,13 @@ class PythonAnalyzer:
                 self.hit("NET-RAW-IP", node, 0.8, target=ip)
                 return
         host = P.url_host(url) if url and "://" in url else None
-        self.hit("NET-CALL", node, 0.7, target=host or q, host=host, detail=url[:200] if url else None)
+        if host:
+            cap = Severity.low if P.host_trusted(host) else None
+        else:
+            if self._benign_hosts is None:
+                self._benign_hosts = P.file_hosts_benign(self.src)
+            cap = Severity.low if self._benign_hosts else Severity.medium
+        self.hit("NET-CALL", node, 0.7, target=host or q, host=host, detail=url[:200] if url else None, cap=cap)
 
     def try_literal_payloads(self, call: ast.Call, ctx: str) -> None:
         for s in self.strings_in(call):
@@ -494,10 +569,12 @@ class PythonAnalyzer:
             if kind in P.WEAK_IOC:
                 continue
             self.hit("NET-IOC", node, 0.75, target=ind, detail=kind)
+        doc_like = "\n" in s or s[:1].isspace() or "```" in s or len(s) > 400 or bool(re.match(r"^(#|\*|-|\$ |>|\.\.)", s))
         for rule, m in P.string_indicators(s):
             if rule in ("COLLECT-SECRET-FILE", "PERSIST"):
                 continue  # only meaningful with a file/shell API; handled in visit_call
-            self.hit(rule, node, 0.65, target=m)
+            self.hit(rule, node, 0.45 if doc_like else 0.65, target=m,
+                     cap=Severity.medium if (doc_like or rule == "NET-DOWNLOAD-EXEC") else None)
         if "pyarmor" in s.lower() or "__pyarmor__" in s:
             self.hit("OBF-PYARMOR", node, 0.9)
         if len(s) >= 120:

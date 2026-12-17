@@ -170,6 +170,9 @@ async def _analyze(eco: str, meta: PackageMeta, arts: list[Artifact], vfs: archi
     findings += st.findings
     res.decoded_payloads = st.decoded
     res.files = st.files
+    if st.light_scanned:
+        warnings.append(f"{st.light_scanned} large run-time files were pattern-scanned instead of fully parsed "
+                        f"(analysis time budget reached).")
     n_install = sum(1 for c in st.contexts.values() if c in ("install", "startup"))
     n_import = sum(1 for c in st.contexts.values() if c == "import")
     for hook, cmd in st.install_hooks.items():

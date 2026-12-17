@@ -12,7 +12,9 @@ INLINE_RE = re.compile(r"""\b(node|nodejs|python3?|py)\s+(?:-\w+\s+)*(-e|-c|--ev
 PS_ENC_RE = re.compile(r"powershell(?:\.exe)?\b[^\n]*?\s-(?:e|en|enc|enco|encod|encode|encoded|encodedcommand)\s+([A-Za-z0-9+/=]{20,})", re.I)
 B64_PIPE_RE = re.compile(r"base64\s+(-d|--decode|-D)\b[^\n]*\|\s*(sudo\s+)?(ba|z)?sh|echo\s+['\"]?([A-Za-z0-9+/=]{24,})['\"]?\s*\|\s*base64\s+(-d|--decode)", re.I)
 RECON_SUBST_RE = re.compile(r"\$\((whoami|hostname|id|uname[^)]*|pwd|cat\s+[^)]*)\)|`(whoami|hostname|id|pwd)`|%USERNAME%|%COMPUTERNAME%|\$env:(USERNAME|COMPUTERNAME)", re.I)
-NET_TOOL_RE = re.compile(r"\b(curl|wget|nc|ncat|nslookup|dig|host|ping|Invoke-WebRequest|iwr|Invoke-RestMethod|irm|certutil\s+-urlcache|bitsadmin)\b", re.I)
+NET_TOOL_RE = re.compile(r"(?:^|[|;&`(]\s*|\$\(\s*|\b(?:sudo|exec|then|do|else)\s+)(?:/\S*/)?(curl|wget|nc|ncat|nslookup|dig|host|"
+                         r"ping|Invoke-WebRequest|iwr|Invoke-RestMethod|irm|certutil|bitsadmin)(?:\.exe)?(?=\s|$|[|;&)])",
+                         re.I | re.M)
 ENV_DUMP_RE = re.compile(r"\b(env|printenv|set)\b\s*(\||>)|\$\(\s*(env|printenv)\s*\)|Get-ChildItem\s+env:", re.I)
 
 

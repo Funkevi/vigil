@@ -13,6 +13,7 @@ from ...config import settings
 from ...models import DecodedPayload, Finding, PackageMeta
 from ...registry.archive import VFS
 from . import js_ast, python_ast, shell
+from ...models import Severity
 from .collector import Collector
 
 JS_EXT = (".js", ".cjs", ".mjs", ".jsx")
@@ -35,6 +36,7 @@ class StaticResult:
     manifest: dict = field(default_factory=dict)
     install_hooks: dict[str, str] = field(default_factory=dict)
     top_level_modules: list[str] = field(default_factory=list)
+    light_scanned: int = 0  # files only pattern-scanned because the time budget ran out
 
 
 def _decode(b: bytes) -> str:
@@ -160,7 +162,13 @@ class StaticEngine:
         # manifest confusion: registry metadata vs tarball package.json
         if self.meta is not None and self.meta.ecosystem == "npm":
             reg_hooks = {k: v for k, v in self.meta.scripts.items() if k in NPM_HOOKS}
-            if reg_hooks != hooks and (reg_hooks or hooks):
+            cmp_hooks = dict(hooks)
+            if (f"{root}/binding.gyp" in self.vfs.files or "binding.gyp" in self.vfs.files) and \
+                    "install" not in cmp_hooks and "preinstall" not in cmp_hooks:
+                cmp_hooks["install"] = "node-gyp rebuild"  # npm adds this at publish time
+            if reg_hooks.get("install") == "node-gyp rebuild" and "install" not in cmp_hooks:
+                cmp_hooks["install"] = "node-gyp rebuild"  # added by npm when binding.gyp existed at publish time
+            if set(reg_hooks) != set(cmp_hooks) and (reg_hooks or cmp_hooks):
                 self.col.hit("MANIFEST-CONFUSION", "install", pj_path, None, None, 0.8,
                              detail=f"registry hooks {sorted(reg_hooks)} vs tarball hooks {sorted(hooks)}")
             tar_deps = {k: str(v) for k, v in (pj.get("dependencies") or {}).items()}
@@ -305,10 +313,16 @@ class StaticEngine:
         code_lines = [ln for ln in text.splitlines() if ln.strip().startswith("import ") or ln.strip().startswith("import\t")]
         if not code_lines:
             return
-        benign = re.fullmatch(r"\s*import\s+(_virtualenv|_distutils_hack|__editable__\S*|_pytest\S*|coverage\S*)(\s*;.*)?",
-                              code_lines[0]) and len("".join(code_lines)) < 400
+        joined = "\n".join(code_lines)
+        imported = set(re.findall(r"\bimport\s+([\w.]+)", joined)) | set(re.findall(r"__import__\(\s*['\"]([\w.]+)['\"]", joined))
+        known = {"os", "sys", "_virtualenv", "_distutils_hack", "site", "importlib"}
+        benign = len(joined) < 600 and bool(imported) and all(
+            m in known or m.startswith(("__editable__", "_pytest", "coverage", "_virtualenv", "distutils")) for m in imported) \
+            and not re.search(r"exec|eval|compile|base64|urllib|http|socket|subprocess|system|popen|b64|zlib|marshal", joined)
+        # well-known shims (setuptools, virtualenv, editable installs, pytest, coverage) are capped low; the modules
+        # they import are still analysed in start-up context below and by the file loop
         self.col.hit("HOOK-PTH", "startup", path, None, code_lines[0][:240], 0.5 if benign else 0.85,
-                     detail="; ".join(c[:120] for c in code_lines[:3]))
+                     detail="; ".join(c[:120] for c in code_lines[:3]), cap=Severity.low if benign else None)
         self.set_ctx(path, "startup")
         self.analyze_text(path, "\n".join(code_lines), "py", "startup")
 
@@ -341,8 +355,12 @@ class StaticEngine:
                 if ctx is None:
                     ctx = "dormant" if (lang == "sh" or DORMANT_RE.search(p)) else "runtime"
                     self.ctx[p] = ctx
-                over_budget = _time.monotonic() - t0 > self.budget_s
-                if ctx == "dormant" or (ctx == "runtime" and over_budget):
+                elapsed = _time.monotonic() - t0
+                # install/startup code is always analysed in full; import-time code gets twice the budget
+                if ctx == "dormant" or (ctx == "runtime" and elapsed > self.budget_s) or \
+                        (ctx == "import" and elapsed > 2 * self.budget_s):
+                    if ctx != "dormant":
+                        self.res.light_scanned += 1
                     light_scan(p, _decode(data[:400_000]), ctx, self.col)
                     continue
                 if len(data) > settings.max_analyze_bytes and lang != "js":

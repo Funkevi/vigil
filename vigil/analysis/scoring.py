@@ -68,6 +68,11 @@ def score_findings(findings: list[Finding]) -> tuple[int, dict[str, int]]:
         if f.rule == "INTEL-VULN":
             continue
         stage_scores[f.stage.value] = max(stage_scores[f.stage.value], int(round(contribution(f) * 100)))
+    # Calibration: many medium signals (build scripts that download, compile and read config) must not add up to an
+    # alarm on their own. "suspicious" or worse needs at least one high-severity signal.
+    strong = any(f.severity.rank >= Severity.high.rank and f.confidence >= 0.5 and f.rule != "INTEL-VULN" for f in findings)
+    if not strong:
+        risk = min(risk, (THRESHOLDS["suspicious"] - 5) / 100)
     return int(round(min(risk, 1.0) * 100)), stage_scores
 
 
