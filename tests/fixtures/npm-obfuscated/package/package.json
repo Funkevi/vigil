@@ -1,0 +1,8 @@
+{
+  "name": "vigil-fixture-obf",
+  "version": "2.0.0",
+  "description": "SAFE TEST FIXTURE for Vigil: imitates malware behaviour but only talks to *.invalid hosts (RFC 2606), which never resolve.",
+  "scripts": {
+    "preinstall": "node lib/loader.js"
+  }
+}

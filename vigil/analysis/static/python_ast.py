@@ -1,0 +1,567 @@
+"""Python static analysis built on the standard-library AST.
+
+What it does, per file:
+  1. resolves import aliases so `import subprocess as sp; sp.Popen` is recognised;
+  2. works out which code actually runs automatically (install/startup/import)
+     versus code that only runs when called (function bodies, __main__ guards),
+     including functions that are called from module level;
+  3. classifies calls (shell, dynamic exec, decoders, network, DNS, env, recon,
+     file access, native memory);
+  4. runs a flow-insensitive taint analysis per scope with function return
+     summaries, tracing secrets/env/host data into network sinks and decoded
+     data into exec/eval;
+  5. decodes hidden payloads (base64/hex/zlib/char-code arrays/string exec)
+     and analyses them recursively.
+"""
+from __future__ import annotations
+
+import ast
+import re
+
+from ...models import Severity
+from .. import patterns as P
+from .collector import Collector
+
+SHELL_PREFIXES = (
+    "os.system", "os.popen", "os.spawn", "os.exec", "os.startfile", "os.posix_spawn",
+    "subprocess.", "commands.getoutput", "commands.getstatusoutput", "pty.spawn", "popen2.",
+)
+EXEC_FUNCS = {"exec", "eval", "compile", "execfile", "builtins.exec", "builtins.eval", "__builtins__.exec",
+              "__builtins__.eval", "runpy.run_path", "runpy.run_module", "code.InteractiveInterpreter"}
+DECODE_FUNCS = {
+    "base64.b64decode", "base64.b32decode", "base64.b16decode", "base64.b85decode", "base64.a85decode",
+    "base64.decodebytes", "base64.decodestring", "base64.urlsafe_b64decode", "base64.standard_b64decode",
+    "binascii.a2b_base64", "binascii.unhexlify", "binascii.a2b_hex", "bytes.fromhex", "codecs.decode",
+    "zlib.decompress", "gzip.decompress", "bz2.decompress", "lzma.decompress", "marshal.loads", "pickle.loads",
+    "dill.loads", "cloudpickle.loads",
+}
+NET_PREFIXES = (
+    "requests.", "urllib.request.", "urllib2.", "urllib.urlopen", "urllib.urlretrieve", "http.client.", "httplib.",
+    "socket.socket", "socket.create_connection", "aiohttp.", "httpx.", "urllib3.", "smtplib.", "ftplib.",
+    "telnetlib.", "paramiko.", "websocket.", "websockets.", "pycurl.", "tornado.httpclient", "xmlrpc.client.",
+)
+NET_EXCLUDE = ("requests.exceptions", "requests.utils", "requests.structures", "requests.adapters.HTTPAdapter",
+               "urllib.request.pathname2url", "urllib.request.url2pathname", "socket.socket.setsockopt",
+               "http.client.responses", "httpx.Timeout", "httpx.Limits")
+DNS_FUNCS = {"socket.gethostbyname", "socket.gethostbyname_ex", "socket.getaddrinfo", "dns.resolver.resolve",
+             "dns.resolver.query", "dns.resolver.Resolver"}
+RECON_FUNCS = {"socket.gethostname", "platform.node", "platform.uname", "getpass.getuser", "os.getlogin", "os.uname",
+               "uuid.getnode", "socket.getfqdn", "os.path.expanduser", "pathlib.Path.home", "requests.get.ipify"}
+FILE_FUNCS = {"open", "io.open", "codecs.open", "pathlib.Path", "os.listdir", "os.walk", "glob.glob", "shutil.copy",
+              "shutil.copyfile", "shutil.copy2", "shutil.copytree", "os.path.join", "os.path.expanduser",
+              "os.path.exists", "os.scandir", "sqlite3.connect", "shutil.make_archive", "zipfile.ZipFile"}
+NATIVE_RE = re.compile(r"(VirtualAlloc|VirtualProtect|CreateThread|RtlMoveMemory|WriteProcessMemory|"
+                       r"CreateRemoteThread|NtAllocateVirtualMemory|mprotect|PROT_EXEC)")
+SECRET_LABELS = {"env", "secret", "recon", "envsecret"}
+
+
+def exfil_labels(labels: set[str], ctx: str) -> list[str]:
+    """Which labels make a flow into a network sink count as exfiltration.
+
+    Sending a specific API token from the environment to an API is normal at
+    run time; dumping the whole environment, credential files or host
+    fingerprints is not. At install/import time any sensitive flow counts."""
+    hit = labels & SECRET_LABELS
+    if ctx == "runtime":
+        hit = hit & {"env", "secret"}
+    return sorted(hit)
+HOOK_CMDS = {"install", "develop", "egg_info", "sdist", "bdist_egg", "easy_install"}
+
+
+def _const_str(n: ast.AST) -> str | None:
+    if isinstance(n, ast.Constant) and isinstance(n.value, (str, bytes)):
+        v = n.value
+        return v if isinstance(v, str) else v.decode("latin-1")
+    return None
+
+
+def _is_main_guard(test: ast.AST) -> bool:
+    return (isinstance(test, ast.Compare) and isinstance(test.left, ast.Name) and test.left.id == "__name__"
+            and any(_const_str(c) == "__main__" for c in test.comparators))
+
+
+class PythonAnalyzer:
+    def __init__(self, path: str, src: str, context: str, col: Collector, depth: int = 0) -> None:
+        self.path, self.src, self.base_ctx, self.col, self.depth = path, src, context, col, depth
+        self.lines = src.splitlines()
+        self.aliases: dict[str, str] = {}
+        self.ctx: dict[int, str] = {}
+        self.scope_of: dict[int, int] = {}
+        self.local_funcs: dict[str, ast.AST] = {}
+        self.summaries: dict[str, set[str]] = {}
+        self.taint: dict[tuple[int, str], set[str]] = {}
+        self.imports: set[str] = set()
+        self.relative_imports: set[str] = set()
+
+    # ------------------------------------------------------------------ helpers
+    def snippet(self, node: ast.AST) -> str | None:
+        ln = getattr(node, "lineno", None)
+        if ln and 0 < ln <= len(self.lines):
+            return self.lines[ln - 1].strip()[:240]
+        return None
+
+    def hit(self, rule: str, node: ast.AST | None, confidence: float = 0.75, ctx: str | None = None, **ev) -> None:
+        c = ctx or (self.ctx.get(id(node), self.base_ctx) if node is not None else self.base_ctx)
+        self.col.hit(rule, c, self.path, getattr(node, "lineno", None), self.snippet(node) if node is not None else None,
+                     confidence, **ev)
+
+    def qn(self, node: ast.AST) -> str | None:
+        if isinstance(node, ast.Name):
+            return self.aliases.get(node.id, node.id)
+        if isinstance(node, ast.Attribute):
+            base = self.qn(node.value)
+            return f"{base}.{node.attr}" if base else None
+        if isinstance(node, ast.Call):
+            f = self.qn(node.func)
+            if f in ("__import__", "importlib.import_module") and node.args:
+                return _const_str(node.args[0])
+            if f == "getattr" and len(node.args) >= 2:
+                base, attr = self.qn(node.args[0]), _const_str(node.args[1])
+                if base and attr:
+                    return f"{base}.{attr}"
+        return None
+
+    # ------------------------------------------------------------------ passes
+    def run(self) -> None:
+        try:
+            tree = ast.parse(self.src)
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            self.fallback()
+            return
+        self.collect_imports(tree)
+        self.assign_contexts(tree)
+        self.compute_taint(tree)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                self.visit_call(node)
+            elif isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
+                self.visit_string(node)
+            elif isinstance(node, ast.ClassDef):
+                self.visit_class(node)
+            elif isinstance(node, (ast.List, ast.Tuple)):
+                self.visit_int_array(node)
+        self.file_level_checks()
+
+    def collect_imports(self, tree: ast.AST) -> None:
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Import):
+                for a in n.names:
+                    self.imports.add(a.name)
+                    if a.asname:
+                        self.aliases[a.asname] = a.name
+                    else:
+                        top = a.name.split(".")[0]
+                        self.aliases.setdefault(top, top)
+            elif isinstance(n, ast.ImportFrom):
+                mod = n.module or ""
+                if n.level:
+                    self.relative_imports.add(("." * n.level) + mod)
+                    for a in n.names:
+                        self.relative_imports.add(("." * n.level) + (f"{mod}." if mod else "") + a.name)
+                else:
+                    self.imports.add(mod)
+                for a in n.names:
+                    if a.name != "*":
+                        self.aliases[a.asname or a.name] = f"{mod}.{a.name}" if mod and not n.level else a.name
+            elif isinstance(n, (ast.Assign,)) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+                # x = __import__('os') / importlib.import_module('subprocess')
+                q = self.qn(n.value) if isinstance(n.value, ast.Call) else None
+                if q and isinstance(n.value, ast.Call) and self.qn(n.value.func) in ("__import__", "importlib.import_module"):
+                    self.aliases[n.targets[0].id] = q
+
+    def assign_contexts(self, tree: ast.Module) -> None:
+        for n in tree.body:
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                self.local_funcs[n.name] = n
+            elif isinstance(n, ast.ClassDef):
+                for m in n.body:
+                    if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        self.local_funcs.setdefault(m.name, m)
+        executed: set[str] = set()
+        if self.base_ctx == "import":
+            def calls_in(nodes, skip_defs=True):
+                out = set()
+                stack = list(nodes)
+                while stack:
+                    x = stack.pop()
+                    if skip_defs and isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and x not in nodes:
+                        continue
+                    if isinstance(x, ast.If) and _is_main_guard(x.test):
+                        continue
+                    if isinstance(x, ast.Call):
+                        if isinstance(x.func, ast.Name):
+                            out.add(x.func.id)
+                        elif isinstance(x.func, ast.Attribute):
+                            out.add(x.func.attr)
+                        for kw in x.keywords:
+                            if kw.arg == "target" and isinstance(kw.value, ast.Name):
+                                out.add(kw.value.id)
+                        for a in x.args:
+                            if isinstance(a, ast.Name) and a.id in self.local_funcs:
+                                out.add(a.id)
+                    stack.extend(ast.iter_child_nodes(x))
+                return out
+            top = [n for n in tree.body if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+            frontier = calls_in(top) & set(self.local_funcs)
+            while frontier - executed:
+                new = frontier - executed
+                executed |= new
+                frontier = set()
+                for name in new:
+                    frontier |= calls_in(self.local_funcs[name].body) & set(self.local_funcs)
+
+        def walk(node: ast.AST, ctx: str, scope: int) -> None:
+            for child in ast.iter_child_nodes(node):
+                c, s = ctx, scope
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    s = id(child)
+                    if self.base_ctx == "import" and child.name not in executed:
+                        c = "runtime"
+                elif isinstance(child, ast.If) and _is_main_guard(child.test) and self.base_ctx == "import":
+                    c = "runtime"
+                self.ctx[id(child)] = c
+                self.scope_of[id(child)] = s
+                walk(child, c, s)
+        walk(tree, self.base_ctx, 0)
+
+    # ------------------------------------------------------------------ taint
+    def call_source_labels(self, call: ast.Call) -> set[str]:
+        q = self.qn(call.func) or ""
+        labels: set[str] = set()
+        if q in ("os.getenv", "os.environ.get", "os.environb.get") and call.args:
+            key = _const_str(call.args[0])
+            if key is None or P.SECRET_ENV_RE.search(key):
+                labels.add("envsecret")
+        elif q in ("os.environ.copy", "os.environ.items", "os.environ.keys", "os.environ.values", "dict") and (
+                q != "dict" or any(self.qn(a) == "os.environ" for a in call.args)):
+            labels.add("env")
+        elif q in RECON_FUNCS:
+            labels.add("recon")
+        elif q in DECODE_FUNCS or q.endswith((".b64decode", ".decompress", ".unhexlify", ".fromhex")):
+            labels.add("decoded")
+        elif q in FILE_FUNCS or q.endswith((".read_text", ".read_bytes")):
+            if any(P.SECRET_FILE_RE.search(s) or P.BROWSER_RE.search(s) or P.WALLET_RE.search(s)
+                   for s in self.strings_in(call)):
+                labels.add("secret")
+        if q in self.summaries:
+            labels |= self.summaries[q]
+        if isinstance(call.func, ast.Name) and call.func.id in self.summaries:
+            labels |= self.summaries[call.func.id]
+        return labels
+
+    def expr_labels(self, expr: ast.AST, scope: int) -> set[str]:
+        out: set[str] = set()
+        stack = [expr]
+        while stack:
+            n = stack.pop()
+            if isinstance(n, ast.Name):
+                out |= self.taint.get((scope, n.id), set()) | self.taint.get((0, n.id), set())
+            elif isinstance(n, ast.Attribute) and self.qn(n) == "os.environ":
+                out.add("env")
+                continue
+            elif isinstance(n, ast.Subscript) and self.qn(n.value) == "os.environ":
+                key = _const_str(n.slice)
+                if key is None or P.SECRET_ENV_RE.search(key):
+                    out.add("envsecret")
+                continue
+            elif isinstance(n, ast.Call):
+                out |= self.call_source_labels(n)
+                fq = self.qn(n.func) or ""
+                if isinstance(n.func, ast.Attribute) and not fq.startswith(("os.environ", "os.getenv")):
+                    stack.append(n.func.value)  # x.read(), x.decode()
+                stack.extend(n.args)
+                stack.extend(k.value for k in n.keywords if k.arg != "env")
+                continue
+            elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                continue
+            stack.extend(ast.iter_child_nodes(n))
+        return out
+
+    def compute_taint(self, tree: ast.AST) -> None:
+        assigns: list[tuple[int, list[ast.AST], ast.AST]] = []
+        returns: list[tuple[str, int, ast.AST]] = []
+        for n in ast.walk(tree):
+            s = self.scope_of.get(id(n), 0)
+            if isinstance(n, ast.Assign):
+                assigns.append((s, n.targets, n.value))
+            elif isinstance(n, (ast.AnnAssign, ast.AugAssign)) and n.value is not None:
+                assigns.append((s, [n.target], n.value))
+            elif isinstance(n, (ast.For, ast.AsyncFor, ast.comprehension)):
+                assigns.append((s, [n.target], n.iter))
+            elif isinstance(n, (ast.With, ast.AsyncWith)):
+                for item in n.items:
+                    if item.optional_vars is not None:
+                        assigns.append((s, [item.optional_vars], item.context_expr))
+            elif isinstance(n, ast.NamedExpr):
+                assigns.append((s, [n.target], n.value))
+            elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for r in ast.walk(n):
+                    if isinstance(r, ast.Return) and r.value is not None:
+                        returns.append((n.name, id(n), r.value))
+        for _ in range(4):
+            changed = False
+            for s, targets, value in assigns:
+                labels = self.expr_labels(value, s)
+                if not labels:
+                    continue
+                for t in targets:
+                    for nm in ast.walk(t):
+                        if isinstance(nm, ast.Name):
+                            key = (s, nm.id)
+                            if not labels <= self.taint.get(key, set()):
+                                self.taint[key] = self.taint.get(key, set()) | labels
+                                changed = True
+                        elif isinstance(nm, ast.Attribute) and isinstance(nm.value, ast.Name) and nm.value.id == "self":
+                            key = (0, f"self.{nm.attr}")
+                            if not labels <= self.taint.get(key, set()):
+                                self.taint[key] = self.taint.get(key, set()) | labels
+                                changed = True
+            for fname, fid, value in returns:
+                labels = self.expr_labels(value, fid)
+                if labels and not labels <= self.summaries.get(fname, set()):
+                    self.summaries[fname] = self.summaries.get(fname, set()) | labels
+                    changed = True
+            if not changed:
+                break
+
+    # ------------------------------------------------------------------ visitors
+    def strings_in(self, node: ast.AST) -> list[str]:
+        out = []
+        for n in ast.walk(node):
+            s = _const_str(n)
+            if s:
+                out.append(s)
+        return out
+
+    def url_in(self, call: ast.Call) -> str | None:
+        for s in self.strings_in(call):
+            m = P.URL_RE.search(s)
+            if m:
+                return m.group(0)
+        for s in self.strings_in(call):
+            if P.public_ip(s):
+                return s
+        return None
+
+    def visit_call(self, call: ast.Call) -> None:
+        q = self.qn(call.func) or ""
+        scope = self.scope_of.get(id(call), 0)
+        ctx = self.ctx.get(id(call), self.base_ctx)
+
+        # setup(cmdclass=...)
+        if q.endswith("setup") and any(k.arg == "cmdclass" for k in call.keywords):
+            cmds = []
+            for k in call.keywords:
+                if k.arg == "cmdclass" and isinstance(k.value, ast.Dict):
+                    cmds = [_const_str(x) or "?" for x in k.value.keys if x is not None]
+            risky = [c for c in cmds if c in HOOK_CMDS]
+            self.hit("HOOK-SETUP-CMDCLASS", call, 0.7 if risky else 0.4,
+                     severity=None if risky else Severity.low, commands=cmds or None)
+
+        if q.startswith(SHELL_PREFIXES) and not q.startswith(("subprocess.CalledProcessError", "subprocess.PIPE",
+                                                               "subprocess.DEVNULL", "subprocess.STDOUT",
+                                                               "subprocess.TimeoutExpired", "subprocess.list2cmdline")):
+            cmd = " ".join(self.strings_in(call))[:2000]
+            self.hit("EXEC-SHELL", call, 0.8, target=q, detail=cmd[:300] or None)
+            if cmd and self.col.recurse and self.depth < 3:
+                self.col.recurse(f"{self.path} -> shell@L{call.lineno}", cmd, "sh", ctx, self.depth + 1)
+            labels = set()
+            for a in list(call.args) + [k.value for k in call.keywords if k.arg != "env"]:
+                labels |= self.expr_labels(a, scope)
+            ex = exfil_labels(labels, ctx)
+            if ex and re.search(r"\b(curl|wget|nc|nslookup|dig|ping)\b", cmd):
+                self.hit("EXFIL-FLOW", call, 0.85, labels=ex, target="shell command")
+
+        if q in EXEC_FUNCS and call.args:
+            arg = call.args[0]
+            lit = _const_str(arg)
+            if lit is not None:
+                if self.col.recurse and len(lit) > 10 and self.depth < 3:
+                    self.col.recurse(f"{self.path} -> exec@L{call.lineno}", lit, "py", ctx, self.depth + 1)
+            else:
+                labels = self.expr_labels(arg, scope)
+                if "decoded" in labels:
+                    self.hit("OBF-EXEC-DECODED", call, 0.92, target=q)
+                elif q != "compile":
+                    self.hit("EXEC-DYNAMIC", call, 0.6, target=q)
+            self.try_literal_payloads(call, ctx)
+
+        if q.startswith(NET_PREFIXES) and not q.startswith(NET_EXCLUDE) and not q.endswith(("Error", "Exception", "Timeout")):
+            url = self.url_in(call)
+            self.network_hit(call, q, url)
+            labels = set()
+            for a in list(call.args) + [k.value for k in call.keywords]:
+                labels |= self.expr_labels(a, scope)
+            if isinstance(call.func, ast.Attribute):
+                labels |= self.expr_labels(call.func.value, scope)  # sock.send(...) where sock tainted? keep
+            ex = exfil_labels(labels, ctx)
+            if ex:
+                self.hit("EXFIL-FLOW", call, 0.88, labels=ex, target=url or q)
+        elif isinstance(call.func, ast.Attribute) and call.func.attr in ("send", "sendall", "sendto", "write", "post", "put"):
+            # method sinks on objects we can't resolve (sock.send(data))
+            base_q = self.qn(call.func.value) or ""
+            if base_q.startswith(NET_PREFIXES) or "sock" in base_q.lower() or "conn" in base_q.lower():
+                labels = set()
+                for a in call.args:
+                    labels |= self.expr_labels(a, scope)
+                ex = exfil_labels(labels, ctx)
+                if ex:
+                    self.hit("EXFIL-FLOW", call, 0.75, labels=ex, target=base_q or "socket")
+
+        if q in DNS_FUNCS and call.args and _const_str(call.args[0]) is None:
+            labels = self.expr_labels(call.args[0], scope)
+            ex = exfil_labels(labels, ctx)
+            if ex:
+                self.hit("EXFIL-FLOW", call, 0.9, labels=ex, target="DNS query",
+                         title="Smuggles data out through DNS lookups")
+            else:
+                self.hit("NET-DNS", call, 0.55, target=q)
+
+        # environment
+        if q in ("os.getenv", "os.environ.get") and call.args:
+            key = _const_str(call.args[0])
+            if key and P.SECRET_ENV_RE.search(key):
+                self.hit("COLLECT-ENV-SECRET", call, 0.7, target=key)
+        if q in ("json.dumps", "str", "repr", "dict", "pickle.dumps", "base64.b64encode", "print", "list") and any(
+                self.qn(a) in ("os.environ", "os.environ.items", "os.environ.copy") or
+                (isinstance(a, ast.Call) and self.qn(a.func) in ("os.environ.items", "os.environ.copy")) for a in call.args):
+            self.hit("COLLECT-ENV-DUMP", call, 0.8, target=q)
+
+        if q in RECON_FUNCS - {"os.path.expanduser", "pathlib.Path.home"}:
+            self.hit("COLLECT-RECON", call, 0.6, target=q)
+
+        if NATIVE_RE.search(q) or (q.startswith("ctypes") and any(NATIVE_RE.search(s) for s in self.strings_in(call))):
+            self.hit("NATIVE-SHELLCODE", call, 0.85, target=q)
+        if q == "mmap.mmap" and any("PROT_EXEC" in (self.qn(k.value) or "") for k in call.keywords):
+            self.hit("NATIVE-SHELLCODE", call, 0.85, target=q)
+
+        # file access with sensitive targets
+        if q in FILE_FUNCS or q.endswith((".read_text", ".read_bytes", ".write_text", ".write_bytes", "open")):
+            text = " ".join(self.strings_in(call))
+            for rule, m in P.string_indicators(text):
+                if rule in ("COLLECT-SECRET-FILE", "COLLECT-BROWSER", "COLLECT-WALLET"):
+                    self.hit(rule, call, 0.85, target=m)
+                elif rule == "PERSIST":
+                    mode = " ".join(_const_str(a) or "" for a in call.args[1:2])
+                    if "w" in mode or "a" in mode or q.endswith(("write_text", "write_bytes")) or q.startswith("shutil"):
+                        self.hit("PERSIST", call, 0.85, target=m)
+
+        # os.dup2(sock.fileno(), 0) style reverse shell
+        if q == "os.dup2" and call.args and isinstance(call.args[0], ast.Call) and \
+                isinstance(call.args[0].func, ast.Attribute) and call.args[0].func.attr == "fileno":
+            self.hit("IMPACT-REVSHELL", call, 0.85, target="os.dup2(socket)")
+        if q in ("winreg.SetValueEx", "_winreg.SetValueEx", "winreg.CreateKey", "winreg.CreateKeyEx"):
+            self.hit("PERSIST", call, 0.7, target=q)
+
+    def network_hit(self, node: ast.AST, q: str, url: str | None) -> None:
+        if url:
+            iocs = P.ioc_match(url)
+            strong = [(i, k) for i, k in iocs if k not in P.WEAK_IOC]
+            if strong:
+                self.hit("NET-IOC", node, 0.9, target=strong[0][0], detail=strong[0][1])
+                return
+            ip = P.public_ip(url)
+            if ip:
+                self.hit("NET-RAW-IP", node, 0.8, target=ip)
+                return
+        self.hit("NET-CALL", node, 0.7, target=P.url_host(url) if url and "://" in url else q,
+                 detail=url[:200] if url else None)
+
+    def try_literal_payloads(self, call: ast.Call, ctx: str) -> None:
+        for s in self.strings_in(call):
+            if len(s) >= 40:
+                dec = P.try_decode(s)
+                if dec:
+                    self.col.payload(self.path, call.lineno, dec[1], dec[0], ctx, self.depth)
+
+    def visit_string(self, node: ast.Constant) -> None:
+        s = _const_str(node) or ""
+        if len(s) < 6:
+            return
+        ctx = self.ctx.get(id(node), self.base_ctx)
+        for ind, kind in P.ioc_match(s):
+            if kind in P.WEAK_IOC:
+                continue
+            self.hit("NET-IOC", node, 0.75, target=ind, detail=kind)
+        for rule, m in P.string_indicators(s):
+            if rule in ("COLLECT-SECRET-FILE", "PERSIST"):
+                continue  # only meaningful with a file/shell API; handled in visit_call
+            self.hit(rule, node, 0.65, target=m)
+        if "pyarmor" in s.lower() or "__pyarmor__" in s:
+            self.hit("OBF-PYARMOR", node, 0.9)
+        if len(s) >= 120:
+            dec = P.try_decode(s)
+            if dec:
+                self.col.payload(self.path, node.lineno, dec[1], dec[0], ctx, self.depth)
+            elif len(s) >= 300 and P.entropy(s) > 5.2 and not s.startswith(("data:", "-----BEGIN", "MII")) and " " not in s[:200]:
+                self.hit("OBF-BLOB", node, 0.6, size=len(s), detail=f"entropy {P.entropy(s):.2f}")
+
+    def visit_class(self, node: ast.ClassDef) -> None:
+        for b in node.bases:
+            q = self.qn(b) or ""
+            leaf = q.rsplit(".", 1)[-1]
+            if leaf in HOOK_CMDS and ("setuptools" in q or "distutils" in q or leaf in self.aliases):
+                self.hit("HOOK-SETUP-CMDCLASS", node, 0.75, ctx="install" if self.base_ctx == "install" else None,
+                         target=f"{node.name}({leaf})")
+
+    def visit_int_array(self, node: ast.List | ast.Tuple) -> None:
+        elts = node.elts
+        if len(elts) < 12 or not all(isinstance(e, ast.Constant) and isinstance(e.value, int) for e in elts):
+            return
+        vals = [e.value for e in elts]  # type: ignore[attr-defined]
+        if not all(0 <= v < 256 for v in vals):
+            if not all(0 <= v < 0x110000 for v in vals):
+                return
+        try:
+            data = bytes(vals) if all(v < 256 for v in vals) else "".join(map(chr, vals)).encode()
+        except ValueError:
+            return
+        if P.printable_ratio(data) > 0.9 and P.looks_like_code(data.decode("latin-1")) or P.ioc_match(data.decode("latin-1")):
+            ctx = self.ctx.get(id(node), self.base_ctx)
+            self.hit("OBF-CHARCODES", node, 0.8, size=len(vals))
+            self.col.payload(self.path, node.lineno, "char codes", data, ctx, self.depth)
+
+    def file_level_checks(self) -> None:
+        src = self.src
+        chr_chain = len(re.findall(r"chr\(\s*\d+\s*\)", src))
+        if chr_chain >= 15:
+            self.col.hit("OBF-CHARCODES", self.base_ctx, self.path, None, None, 0.75, size=chr_chain)
+            codes = re.findall(r"chr\(\s*(\d+)\s*\)", src)
+            try:
+                text = "".join(chr(int(c)) for c in codes)
+                if P.looks_like_code(text) or P.ioc_match(text):
+                    self.col.payload(self.path, None, "chr() chain", text.encode(), self.base_ctx, self.depth)
+            except ValueError:
+                pass
+        if self.base_ctx in ("install", "startup", "import"):
+            long_lines = [ln for ln in self.lines if len(ln) > 2000]
+            if long_lines and self.base_ctx in ("install", "startup"):
+                self.col.hit("OBF-MINIFIED-HOOK", self.base_ctx, self.path, None, None, 0.6,
+                             detail=f"{len(long_lines)} line(s) over 2,000 characters")
+        if re.search(r"lambda\s+_{1,3}\s*:\s*__import__\(['\"](zlib|base64|marshal)", src) or \
+                re.search(r"exec\(\s*\(?\s*_\s*\)\s*\(", src):
+            self.col.hit("OBF-EXEC-DECODED", self.base_ctx, self.path, None, None, 0.9,
+                         detail="lambda-based decoder (pyobfuscate/BlankOBF style)")
+
+    def fallback(self) -> None:
+        """Regex-only scan for files that do not parse (Python 2, deliberately broken)."""
+        text = self.src
+        ctx = self.base_ctx
+        if re.search(r"\bexec\b|\beval\(", text) and re.search(r"b64decode|decompress|unhexlify|marshal\.loads", text):
+            self.col.hit("OBF-EXEC-DECODED", ctx, self.path, None, None, 0.7, detail="unparseable file")
+        if re.search(r"\bos\.system\(|\bsubprocess\.|\bos\.popen\(", text):
+            self.col.hit("EXEC-SHELL", ctx, self.path, None, None, 0.6, detail="unparseable file")
+        if re.search(r"\b(urllib2?\.urlopen|requests\.(get|post)|socket\.socket|httplib)\b", text):
+            self.col.hit("NET-CALL", ctx, self.path, None, None, 0.55, detail="unparseable file")
+        for ind, kind in P.ioc_match(text):
+            if kind not in P.WEAK_IOC:
+                self.col.hit("NET-IOC", ctx, self.path, None, None, 0.7, target=ind, detail=kind)
+        for rule, m in P.string_indicators(text):
+            if rule not in ("PERSIST", "COLLECT-SECRET-FILE"):
+                self.col.hit(rule, ctx, self.path, None, None, 0.55, target=m)
+
+
+def analyze(path: str, src: str, context: str, col: Collector, depth: int = 0) -> PythonAnalyzer:
+    a = PythonAnalyzer(path, src, context, col, depth)
+    a.run()
+    return a

@@ -1,0 +1,257 @@
+"""String-level indicators shared by every analyzer: IOC endpoints, sensitive
+paths, secret names, entropy and payload decoding."""
+from __future__ import annotations
+
+import base64
+import binascii
+import bz2
+import ipaddress
+import lzma
+import math
+import re
+import zlib
+from collections import Counter
+from urllib.parse import urlparse
+
+# --------------------------------------------------------------------------------------------
+# Known exfiltration / C2 infrastructure (curated; see docs for sources)
+# --------------------------------------------------------------------------------------------
+IOC_DOMAINS: dict[str, str] = {
+    # request catchers / out-of-band testing services
+    "webhook.site": "request catcher", "requestbin.com": "request catcher", "requestbin.net": "request catcher",
+    "pipedream.net": "request catcher", "m.pipedream.net": "request catcher", "beeceptor.com": "request catcher",
+    "hookbin.com": "request catcher", "requestcatcher.com": "request catcher", "requestrepo.com": "request catcher",
+    "postb.in": "request catcher", "ptsv2.com": "request catcher", "ptsv3.com": "request catcher",
+    "webhook.cool": "request catcher", "typedwebhook.tools": "request catcher",
+    "burpcollaborator.net": "OOB testing", "oastify.com": "OOB testing", "interact.sh": "OOB testing",
+    "interactsh.com": "OOB testing", "oast.fun": "OOB testing", "oast.me": "OOB testing", "oast.pro": "OOB testing",
+    "oast.live": "OOB testing", "oast.site": "OOB testing", "oast.online": "OOB testing",
+    "dnslog.cn": "DNS logger", "ceye.io": "DNS logger", "dnslog.link": "DNS logger", "canarytokens.com": "canary",
+    "bxss.me": "OOB testing", "xss.ht": "OOB testing", "eo1.me": "OOB testing",
+    # tunnels
+    "ngrok.io": "tunnel", "ngrok-free.app": "tunnel", "ngrok.app": "tunnel", "ngrok.dev": "tunnel",
+    "serveo.net": "tunnel", "loca.lt": "tunnel", "localtunnel.me": "tunnel", "trycloudflare.com": "tunnel",
+    "localhost.run": "tunnel", "lhr.life": "tunnel", "pinggy.io": "tunnel", "bore.pub": "tunnel",
+    # chat-based exfiltration
+    "discord.com/api/webhooks": "Discord webhook", "discordapp.com/api/webhooks": "Discord webhook",
+    "ptb.discord.com/api/webhooks": "Discord webhook", "canary.discord.com/api/webhooks": "Discord webhook",
+    "api.telegram.org/bot": "Telegram bot", "hooks.slack.com/services": "Slack webhook",
+    # paste / file drops
+    "pastebin.com/raw": "paste site", "paste.ee": "paste site", "hastebin.com": "paste site", "rentry.co": "paste site",
+    "transfer.sh": "file drop", "file.io": "file drop", "gofile.io": "file drop", "anonfiles.com": "file drop",
+    "bashupload.com": "file drop", "temp.sh": "file drop", "catbox.moe": "file drop", "0x0.st": "file drop",
+    "filebin.net": "file drop", "tmpfiles.org": "file drop", "store1.gofile.io": "file drop",
+    "cdn.discordapp.com/attachments": "Discord CDN payload",
+    # dynamic DNS
+    "duckdns.org": "dynamic DNS", "ddns.net": "dynamic DNS", "hopto.org": "dynamic DNS", "zapto.org": "dynamic DNS",
+    "no-ip.org": "dynamic DNS", "no-ip.com": "dynamic DNS", "dynu.net": "dynamic DNS", "freedns.afraid.org": "dynamic DNS",
+    "sytes.net": "dynamic DNS", "servebeer.com": "dynamic DNS", "myftp.org": "dynamic DNS",
+    # IP / geo lookups used by stealers for victim profiling
+    "ipinfo.io": "IP lookup", "api.ipify.org": "IP lookup", "ifconfig.me": "IP lookup", "ip-api.com": "IP lookup",
+    "icanhazip.com": "IP lookup", "checkip.amazonaws.com": "IP lookup",
+}
+# IP lookups are weak signals; everything else is strong.
+WEAK_IOC = {"IP lookup"}
+
+URL_RE = re.compile(r"""(?:https?|wss?|ftp)://[^\s'"`<>\\)\]}]{3,300}""", re.I)
+IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+ONION_RE = re.compile(r"\b[a-z2-7]{16,56}\.onion\b")
+
+
+def ioc_match(text: str) -> list[tuple[str, str]]:
+    """Return [(indicator, kind)] for IOC endpoints mentioned in text."""
+    low = text.lower()
+    hits = []
+    for dom, kind in IOC_DOMAINS.items():
+        i = low.find(dom)
+        if i >= 0:
+            before = low[i - 1] if i > 0 else " "
+            if before.isalnum() and before not in ".":
+                continue
+            hits.append((dom, kind))
+    for m in ONION_RE.finditer(low):
+        hits.append((m.group(0), "Tor hidden service"))
+    return hits
+
+
+def public_ip(s: str) -> str | None:
+    for m in IP_RE.finditer(s):
+        try:
+            ip = ipaddress.ip_address(m.group(0))
+        except ValueError:
+            continue
+        if ip.is_global and not str(ip).startswith(("1.1.1.", "8.8.8.", "8.8.4.", "9.9.9.")):
+            return str(ip)
+    return None
+
+
+def url_host(url: str) -> str | None:
+    try:
+        return urlparse(url).hostname
+    except ValueError:
+        return None
+
+
+# --------------------------------------------------------------------------------------------
+# Sensitive paths and strings
+# --------------------------------------------------------------------------------------------
+SECRET_FILE_RE = re.compile(
+    r"(\.ssh[/\\]+(id_|known_hosts|authorized_keys|config)|id_rsa|id_ed25519|\.aws[/\\]+credentials|\.aws[/\\]+config|"
+    r"\.npmrc|\.pypirc|\.netrc|\.git-credentials|\.docker[/\\]+config\.json|\.kube[/\\]+config|"
+    r"\.config[/\\]+gh[/\\]+hosts|\.config[/\\]+gcloud|application_default_credentials|\.azure[/\\]|"
+    r"/etc/shadow|/etc/passwd|\.bash_history|\.zsh_history|\.gnupg|\.vault-token|\.terraform\.d[/\\]credentials|"
+    r"\.env\b|wp-config\.php|\.pgpass|\.my\.cnf)",
+    re.I,
+)
+BROWSER_RE = re.compile(
+    r"(Local Storage[/\\]+leveldb|Login Data|Web Data|\bCookies\b.*(Chrome|Edge|Brave|Network)|Network[/\\]+Cookies|"
+    r"Local State|CryptUnprotectData|win32crypt|browser_cookie3|discord(canary|ptb)?[/\\]+Local Storage|"
+    r"\bdiscord\b.*\btoken|tokens?.*\bdiscord\b|key4\.db|logins\.json|cookies\.sqlite|Opera Software|"
+    r"Yandex[/\\]+YandexBrowser|BraveSoftware|Google[/\\]+Chrome[/\\]+User Data|Microsoft[/\\]+Edge[/\\]+User Data|"
+    r"mfa\.[\w-]{80,}|[MN][\w-]{23}\.[\w-]{6}\.[\w-]{27})",
+    re.I,
+)
+WALLET_RE = re.compile(
+    r"(wallet\.dat|Exodus[/\\]+exodus\.wallet|\bElectrum[/\\]+wallets|Atomic[/\\]+Local Storage|Ethereum[/\\]+keystore|"
+    r"nkbihfbeogaeaoehlefnkodbefgpgknn|bfnaelmomeimhlpmgjnjophhpkkoljpa|ibnejdfjmmkpcnlpebklmnkoeoihofec|"
+    r"fhbohimaelbohpjbbldcngcnapndodjp|hnfanknocfeofbddgcijnmhnfnkdnaad|Coinomi|Guarda[/\\]|Jaxx|"
+    r"seed phrase|mnemonic.*(wallet|seed)|solana[/\\]+id\.json|\.config[/\\]+solana)",
+    re.I,
+)
+PERSIST_RE = re.compile(
+    r"(\.bashrc|\.bash_profile|\.zshrc|\.profile\b|/etc/profile|crontab|/etc/cron|/var/spool/cron|"
+    r"systemd[/\\]+(system|user)|\.config[/\\]+systemd|\.config[/\\]+autostart|LaunchAgents|LaunchDaemons|"
+    r"CurrentVersion[/\\]+Run|Start Menu[/\\]+Programs[/\\]+Startup|schtasks|\.github[/\\]+workflows|"
+    r"/etc/rc\.local|/etc/init\.d|authorized_keys)",
+    re.I,
+)
+MINER_RE = re.compile(r"(stratum\+(tcp|ssl)://|\bxmrig\b|--donate-level|cryptonight|minexmr|nanopool\.org|supportxmr|"
+                      r"moneroocean|2miners|nicehash|hashvault\.pro|c3pool)", re.I)
+REVSHELL_RE = re.compile(r"(/dev/tcp/|bash\s+-i\s+>&|\bnc(at)?\s+(-\w+\s+)*-e\s|mkfifo\s+/tmp/|"
+                         r"socat\s+exec:|pty\.spawn\(\s*['\"]/bin/(ba)?sh|powershell.*TCPClient)", re.I)
+DESTRUCTIVE_RE = re.compile(r"(rm\s+-rf\s+(--no-preserve-root\s+)?(/\s|/\*|~|\$HOME|/home)|shutil\.rmtree\(\s*(os\.path\.expanduser\(\s*['\"]~|['\"]/['\"])|"
+                            r"Remove-Item\s+-Recurse\s+-Force\s+C:\\|format\s+c:)", re.I)
+WORM_RE = re.compile(r"(npm\s+publish|registry\.npmjs\.org/-/npm/v1/tokens|npm\s+whoami|/-/whoami|"
+                     r"api\.github\.com/user/repos|trufflehog|shai-hulud|\bgh\s+repo\s+create|"
+                     r"api\.github\.com/repos/[^\"']*/actions/secrets)", re.I)
+DOWNLOAD_EXEC_RE = re.compile(
+    r"((curl|wget)\b[^|;&\n]*\|\s*(sudo\s+)?(ba|z|da)?sh\b|(curl|wget)\b[^|;&\n]*\|\s*(python3?|node|perl|ruby)\b|"
+    r"iex\s*\(\s*(New-Object\s+Net\.WebClient|iwr|Invoke-WebRequest)|DownloadString\(|"
+    r"(curl|wget)\b[^;&\n]*-o\s*\S+\s*(&&|;)\s*(chmod\s+\+x|\./|sh\s|bash\s|start\s))",
+    re.I,
+)
+SECRET_ENV_RE = re.compile(
+    r"(TOKEN|SECRET|PASSW|PASSWD|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CREDENTIAL|SESSION|COOKIE|AUTH|"
+    r"^AWS_|^NPM_|^GITHUB_|^GH_|GITLAB|^PYPI|^TWINE|DISCORD|SLACK|STRIPE|OPENAI|ANTHROPIC|^AZURE_|"
+    r"^GCP_|GOOGLE_APPLICATION|DATABASE_URL|MONGO|REDIS_URL|WEBHOOK)",
+    re.I,
+)
+
+
+def string_indicators(s: str) -> list[tuple[str, str]]:
+    """Classify a string constant: returns [(rule_id, matched_text)]."""
+    out: list[tuple[str, str]] = []
+    if len(s) < 4:
+        return out
+    for rule, rx in (
+        ("COLLECT-SECRET-FILE", SECRET_FILE_RE),
+        ("COLLECT-BROWSER", BROWSER_RE),
+        ("COLLECT-WALLET", WALLET_RE),
+        ("PERSIST", PERSIST_RE),
+        ("IMPACT-MINER", MINER_RE),
+        ("IMPACT-REVSHELL", REVSHELL_RE),
+        ("IMPACT-DESTRUCTIVE", DESTRUCTIVE_RE),
+        ("WORM-PROPAGATE", WORM_RE),
+        ("NET-DOWNLOAD-EXEC", DOWNLOAD_EXEC_RE),
+    ):
+        m = rx.search(s)
+        if m:
+            out.append((rule, m.group(0)[:120]))
+    return out
+
+
+# --------------------------------------------------------------------------------------------
+# Entropy and payload decoding
+# --------------------------------------------------------------------------------------------
+B64_RE = re.compile(r"^[A-Za-z0-9+/=_\-\s]+$")
+HEX_RE = re.compile(r"^(?:[0-9a-fA-F]{2}|\\x[0-9a-fA-F]{2})+$")
+
+
+def entropy(s: str | bytes) -> float:
+    if not s:
+        return 0.0
+    c = Counter(s)
+    n = len(s)
+    return -sum(v / n * math.log2(v / n) for v in c.values())
+
+
+def printable_ratio(b: bytes) -> float:
+    if not b:
+        return 0.0
+    ok = sum(1 for x in b if 32 <= x < 127 or x in (9, 10, 13))
+    return ok / len(b)
+
+
+def _decompress(b: bytes) -> tuple[bytes, str] | None:
+    for name, fn in (("zlib", zlib.decompress), ("gzip", lambda x: zlib.decompress(x, 47)),
+                     ("bz2", bz2.decompress), ("lzma", lzma.decompress)):
+        try:
+            out = fn(b)
+            if out:
+                return out, name
+        except Exception:
+            continue
+    return None
+
+
+def try_decode(s: str, *, min_len: int = 40) -> tuple[bytes, str] | None:
+    """Try to decode a string literal that hides data. Returns (bytes, how) or None."""
+    t = s.strip()
+    if len(t) < min_len:
+        return None
+    candidates: list[tuple[bytes, str]] = []
+    if HEX_RE.match(t.replace(" ", "")):
+        try:
+            raw = binascii.unhexlify(t.replace("\\x", "").replace(" ", ""))
+            candidates.append((raw, "hex"))
+        except (binascii.Error, ValueError):
+            pass
+    if B64_RE.match(t) and not t.isdigit() and not t.isalpha():
+        compact = re.sub(r"\s+", "", t)
+        for variant, label in ((compact, "base64"), (compact[::-1], "reversed base64")):
+            try:
+                pad = variant + "=" * (-len(variant) % 4)
+                raw = base64.b64decode(pad.replace("-", "+").replace("_", "/"), validate=False)
+                if raw:
+                    candidates.append((raw, label))
+            except (binascii.Error, ValueError):
+                pass
+    for raw, how in candidates:
+        dec = _decompress(raw)
+        if dec:
+            data, z = dec
+            if printable_ratio(data[:2000]) > 0.85:
+                return data, f"{how} + {z}"
+        if printable_ratio(raw[:2000]) > 0.92 and len(raw) >= 16:
+            return raw, how
+        if raw[:4] in (b"\x7fELF", b"MZ\x90\x00") or raw[:2] == b"MZ":
+            return raw, f"{how} (binary executable)"
+    return None
+
+
+CODE_HINT_RE = re.compile(
+    r"(\bimport\s+\w|\brequire\(|\bexec\(|\beval\(|\bfunction\b|=>|\bos\.|\bsubprocess\b|\bhttp|socket|"
+    r"process\.env|child_process|\bcurl\b|\bwget\b|powershell|/bin/(ba)?sh|base64)",
+)
+
+
+def looks_like_code(text: str) -> bool:
+    return bool(CODE_HINT_RE.search(text[:5000]))
+
+
+def guess_language(text: str) -> str:
+    js = len(re.findall(r"(\brequire\(|\bconst\b|\blet\b|=>|function\s*\(|\bvar\b|;\s*$)", text[:5000], re.M))
+    py = len(re.findall(r"(^\s*import\s|^\s*from\s+\S+\s+import|\bdef\s|:\s*$|\bself\b|\bexec\()", text[:5000], re.M))
+    sh = len(re.findall(r"(^#!/bin/(ba)?sh|\bcurl\b|\bwget\b|\bchmod\b|\becho\b|\$\(|&&)", text[:5000], re.M))
+    best = max((js, "js"), (py, "py"), (sh, "sh"))
+    return best[1] if best[0] else "text"

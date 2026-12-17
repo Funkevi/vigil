@@ -1,0 +1,6 @@
+{
+  "name": "vigil-fixture-benign",
+  "version": "1.2.3",
+  "main": "index.js",
+  "description": "A tiny benign HTTP helper used as a negative test."
+}
