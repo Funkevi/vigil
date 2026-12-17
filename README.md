@@ -295,11 +295,20 @@ The `eval/` harness measures detection honestly:
 
 - **Malicious samples:** the public [DataDog malicious-software-packages dataset](https://github.com/DataDog/malicious-software-packages-dataset) (real npm and PyPI malware, password-zipped). Samples are read **in memory only** and never executed on the host.
 - **Benign samples:** the most-downloaded npm and PyPI packages.
-- **Split:** 50/50 development/test split with a fixed seed; tuning only on development.
+- **Split:** 50/50 development/test split by package name; tuning only on development, plus a completely fresh held-out set (next 150 most popular per registry) for the final number.
 - **Ablations:** static only, static + name analysis, per ecosystem, and with/without threat-intel (threat-intel is reported separately because known samples are, by definition, already in the feeds).
 - **Output:** precision, recall, F1, confusion matrix and a precision–recall curve, written to `eval/results/` and shown in the web app.
 
-Results will be published here once the first full run is complete.
+### Results so far (false alarms on legitimate packages)
+
+| Benign set | npm | PyPI | Overall |
+|---|---|---|---|
+| **Held out**: popularity ranks 151–300, never used for tuning | 1 / 150 | 5 / 149 | **6 / 299 = 2.0%** |
+| Tuning set: top 150, after fixes made on its dev half (dev 0 / 149) | 0 / 150 | 4 / 149 | 4 / 299 = 1.3% |
+
+The held-out row is the one to trust. Median scan time was 4.4 s (p95 30 s) for static analysis, name checks, metadata and provenance; the sandbox was not used. The false alarms are listed on the web app's Accuracy page and in `eval/results/latest.json`. Tuning-set results are kept in `eval/results/tuning-benign.json`.
+
+**Not measured yet:** recall on real malware (the DataDog dataset run).
 
 ---
 

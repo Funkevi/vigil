@@ -31,8 +31,9 @@ export function Evaluation() {
     <div className="container fade-in">
       <h1 style={{ fontSize: 32, letterSpacing: "-0.03em", margin: "10px 0 6px" }}>How accurate is Vigil?</h1>
       <p className="muted" style={{ marginTop: 0, maxWidth: 760, fontSize: 16 }}>
-        Measured on real, published malicious packages (kept encrypted and analysed in memory, never executed) and on the most-downloaded legitimate packages,
-        which are where false alarms hurt the most.
+        {d && d.dataset.malicious > 0
+          ? "Measured on real, published malicious packages (kept encrypted and analysed in memory, never executed) and on the most-downloaded legitimate packages, which are where false alarms hurt the most."
+          : "Measured on popular legitimate packages that no tuning was done on, which is where false alarms hurt the most. The real-malware benchmark comes next."}
       </p>
       {d === null ? (
         <div className="card"><Empty icon={<I.chart />}>
@@ -45,6 +46,7 @@ export function Evaluation() {
 
 function EvalBody({ d }: { d: EvalData }) {
   const o = d.overall;
+  if (!d.dataset.malicious) return <BenignOnly d={d} />;
   return (
     <div className="stack">
       <div className="grid g4">
@@ -159,5 +161,30 @@ function Curve({ pts, at }: { pts: EvalData["curve"]; at: number }) {
       <g fontSize="11"><circle cx={P + 10} cy={18} r="4" fill="var(--accent-2)" /><text x={P + 18} y={22} fill="var(--text-2)">precision</text>
         <circle cx={P + 90} cy={18} r="4" fill="var(--mal)" /><text x={P + 98} y={22} fill="var(--text-2)">recall</text></g>
     </svg>
+  );
+}
+
+/** Before the malware benchmark has run there is no recall or precision, only a false-alarm rate. */
+function BenignOnly({ d }: { d: EvalData }) {
+  const far = (m: M) => (m.fp + m.tn ? m.fp / (m.fp + m.tn) : 0);
+  return (
+    <div className="stack">
+      <div className="grid g4">
+        <Big n={pct(far(d.overall))} l="false-alarm rate" sub={`${d.overall.fp} of ${d.overall.fp + d.overall.tn} popular packages flagged`} />
+        <Big n={pct(far(d.by_ecosystem.npm || d.overall))} l="on npm" sub={`${d.by_ecosystem.npm?.fp ?? 0} of ${(d.by_ecosystem.npm?.fp ?? 0) + (d.by_ecosystem.npm?.tn ?? 0)}`} />
+        <Big n={pct(far(d.by_ecosystem.pypi || d.overall))} l="on PyPI" sub={`${d.by_ecosystem.pypi?.fp ?? 0} of ${(d.by_ecosystem.pypi?.fp ?? 0) + (d.by_ecosystem.pypi?.tn ?? 0)}`} />
+        <Big n={`${d.timing.median_s?.toFixed(1)}s`} l="median scan time" sub={`p95 ${d.timing.p95_s?.toFixed(1)}s`} />
+      </div>
+      <div className="reco" style={{ marginTop: 0 }}>
+        <I.flask style={{ color: "var(--accent-2)" }} />
+        <div>
+          <b>Malware detection rate (recall) not measured yet</b>
+          <div className="small muted">This run used only legitimate packages: {d.dataset.sources.join("; ")}. It measures how often Vigil raises a false alarm at the "suspicious" threshold (score {d.threshold}).
+            Recall needs the real-malware benchmark (<code>vigil eval --malicious …</code>).</div>
+        </div>
+      </div>
+      <ErrList title="False alarms" items={d.false_positives} />
+      <p className="tiny muted">Generated {new Date(d.generated_at).toLocaleString()} with Vigil {d.version}.</p>
+    </div>
   );
 }

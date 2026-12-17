@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17T18:51:31.027574+00:00",
+  "generated_at": "2026-12-17T19:05:20.522493+00:00",
   "version": "0.1.0",
   "mode": "static analysis + names + metadata (no sandbox)",
   "threshold": 45,
@@ -8,7 +8,7 @@
     "malicious": 0,
     "benign": 299,
     "sources": [
-      "top 150 packages per ecosystem (benign)"
+      "popularity ranks 151-300 of the most-downloaded packages per ecosystem (benign)"
     ],
     "split": "50/50 dev/test by package name",
     "notes": "Headline numbers exclude OSV threat intel, because the malicious samples come from public malware reports and an OSV lookup would simply recognise them. Samples were analysed in memory and never executed.",
@@ -18,10 +18,10 @@
     "precision": 0.0,
     "recall": 0.0,
     "f1": 0.0,
-    "accuracy": 0.9866,
+    "accuracy": 0.9799,
     "tp": 0,
-    "fp": 4,
-    "tn": 295,
+    "fp": 6,
+    "tn": 293,
     "fn": 0,
     "n": 299
   },
@@ -30,10 +30,10 @@
       "precision": 0.0,
       "recall": 0.0,
       "f1": 0.0,
-      "accuracy": 1.0,
+      "accuracy": 0.9933,
       "tp": 0,
-      "fp": 0,
-      "tn": 150,
+      "fp": 1,
+      "tn": 149,
       "fn": 0,
       "n": 150
     },
@@ -41,10 +41,10 @@
       "precision": 0.0,
       "recall": 0.0,
       "f1": 0.0,
-      "accuracy": 0.9732,
+      "accuracy": 0.9664,
       "tp": 0,
-      "fp": 4,
-      "tn": 145,
+      "fp": 5,
+      "tn": 144,
       "fn": 0,
       "n": 149
     }
@@ -54,23 +54,23 @@
       "precision": 0.0,
       "recall": 0.0,
       "f1": 0.0,
-      "accuracy": 1.0,
+      "accuracy": 0.9759,
       "tp": 0,
-      "fp": 0,
-      "tn": 149,
+      "fp": 4,
+      "tn": 162,
       "fn": 0,
-      "n": 149
+      "n": 166
     },
     "test": {
       "precision": 0.0,
       "recall": 0.0,
       "f1": 0.0,
-      "accuracy": 0.9733,
+      "accuracy": 0.985,
       "tp": 0,
-      "fp": 4,
-      "tn": 146,
+      "fp": 2,
+      "tn": 131,
       "fn": 0,
-      "n": 150
+      "n": 133
     }
   },
   "ablations": [
@@ -80,10 +80,10 @@
       "precision": 0.0,
       "recall": 0.0,
       "f1": 0.0,
-      "accuracy": 0.9866,
+      "accuracy": 0.9799,
       "tp": 0,
-      "fp": 4,
-      "tn": 295,
+      "fp": 6,
+      "tn": 293,
       "fn": 0,
       "n": 299
     },
@@ -93,10 +93,10 @@
       "precision": 0.0,
       "recall": 0.0,
       "f1": 0.0,
-      "accuracy": 0.9866,
+      "accuracy": 0.9799,
       "tp": 0,
-      "fp": 4,
-      "tn": 295,
+      "fp": 6,
+      "tn": 293,
       "fn": 0,
       "n": 299
     },
@@ -106,10 +106,10 @@
       "precision": 0.0,
       "recall": 0.0,
       "f1": 0.0,
-      "accuracy": 0.9866,
+      "accuracy": 0.9799,
       "tp": 0,
-      "fp": 4,
-      "tn": 295,
+      "fp": 6,
+      "tn": 293,
       "fn": 0,
       "n": 299
     },
@@ -132,10 +132,10 @@
       "precision": 0.0,
       "recall": 0.0,
       "f1": 0.0,
-      "accuracy": 0.9866,
+      "accuracy": 0.9799,
       "tp": 0,
-      "fp": 4,
-      "tn": 295,
+      "fp": 6,
+      "tn": 293,
       "fn": 0,
       "n": 299
     }
@@ -249,37 +249,51 @@
   ],
   "timing": {
     "median_s": 4.42,
-    "p95_s": 32.93,
-    "total_s": 2753.7
+    "p95_s": 29.91,
+    "total_s": 2969.9
   },
   "false_positives": [
     {
       "ecosystem": "pypi",
-      "name": "huggingface-hub",
-      "version": "2.8.0",
-      "score": 61,
-      "top_rule": "NET-IOC"
+      "name": "matplotlib",
+      "version": "3.11.2",
+      "score": 84,
+      "top_rule": "EXFIL-FLOW"
     },
     {
       "ecosystem": "pypi",
-      "name": "tqdm",
-      "version": "4.70.2",
-      "score": 49,
-      "top_rule": "NET-IOC"
+      "name": "mypy",
+      "version": "2.5.0",
+      "score": 80,
+      "top_rule": "COLLECT-BROWSER"
     },
     {
       "ecosystem": "pypi",
-      "name": "coverage",
-      "version": "7.18.0",
-      "score": 46,
-      "top_rule": "HOOK-PTH"
+      "name": "sympy",
+      "version": "1.14.0",
+      "score": 71,
+      "top_rule": "EXEC-DYNAMIC"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "open",
+      "version": "11.0.4",
+      "score": 69,
+      "top_rule": "COLLECT-BROWSER"
     },
     {
       "ecosystem": "pypi",
-      "name": "urllib3",
-      "version": "2.8.1",
-      "score": 46,
-      "top_rule": "NET-DNS"
+      "name": "paramiko",
+      "version": "5.1.0",
+      "score": 58,
+      "top_rule": "NATIVE-SHELLCODE"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "execnet",
+      "version": "2.1.2",
+      "score": 48,
+      "top_rule": "NET-DOWNLOAD-EXEC"
     }
   ],
   "false_negatives": []

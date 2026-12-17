@@ -1,0 +1,300 @@
+{
+  "generated_at": "2026-12-17T19:05:20.522493+00:00",
+  "version": "0.1.0",
+  "mode": "static analysis + names + metadata (no sandbox)",
+  "threshold": 45,
+  "config": "Vigil without threat intel (headline)",
+  "dataset": {
+    "malicious": 0,
+    "benign": 299,
+    "sources": [
+      "popularity ranks 151-300 of the most-downloaded packages per ecosystem (benign)"
+    ],
+    "split": "50/50 dev/test by package name",
+    "notes": "Headline numbers exclude OSV threat intel, because the malicious samples come from public malware reports and an OSV lookup would simply recognise them. Samples were analysed in memory and never executed.",
+    "errors": 1
+  },
+  "overall": {
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "accuracy": 0.9799,
+    "tp": 0,
+    "fp": 6,
+    "tn": 293,
+    "fn": 0,
+    "n": 299
+  },
+  "by_ecosystem": {
+    "npm": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.9933,
+      "tp": 0,
+      "fp": 1,
+      "tn": 149,
+      "fn": 0,
+      "n": 150
+    },
+    "pypi": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.9664,
+      "tp": 0,
+      "fp": 5,
+      "tn": 144,
+      "fn": 0,
+      "n": 149
+    }
+  },
+  "by_split": {
+    "dev": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.9759,
+      "tp": 0,
+      "fp": 4,
+      "tn": 162,
+      "fn": 0,
+      "n": 166
+    },
+    "test": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.985,
+      "tp": 0,
+      "fp": 2,
+      "tn": 131,
+      "fn": 0,
+      "n": 133
+    }
+  },
+  "ablations": [
+    {
+      "name": "Vigil without threat intel (headline)",
+      "description": "the configuration reported above",
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.9799,
+      "tp": 0,
+      "fp": 6,
+      "tn": 293,
+      "fn": 0,
+      "n": 299
+    },
+    {
+      "name": "Everything, including OSV malware reports",
+      "description": "sources: dynamic, intel, name, provenance, reputation, static",
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.9799,
+      "tp": 0,
+      "fp": 6,
+      "tn": 293,
+      "fn": 0,
+      "n": 299
+    },
+    {
+      "name": "Code analysis only",
+      "description": "sources: static",
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.9799,
+      "tp": 0,
+      "fp": 6,
+      "tn": 293,
+      "fn": 0,
+      "n": 299
+    },
+    {
+      "name": "Without code analysis (names, metadata, provenance)",
+      "description": "sources: name, provenance, reputation",
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 1.0,
+      "tp": 0,
+      "fp": 0,
+      "tn": 299,
+      "fn": 0,
+      "n": 299
+    },
+    {
+      "name": "Without typosquat / confusion checks",
+      "description": "sources: dynamic, provenance, reputation, static",
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.9799,
+      "tp": 0,
+      "fp": 6,
+      "tn": 293,
+      "fn": 0,
+      "n": 299
+    }
+  ],
+  "curve": [
+    {
+      "threshold": 0,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 5,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 10,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 15,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 20,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 25,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 30,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 35,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 40,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 45,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 50,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 55,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 60,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 65,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 70,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 75,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 80,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 85,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 90,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 95,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 100,
+      "precision": 0.0,
+      "recall": 0.0
+    }
+  ],
+  "timing": {
+    "median_s": 4.42,
+    "p95_s": 29.91,
+    "total_s": 2969.9
+  },
+  "false_positives": [
+    {
+      "ecosystem": "pypi",
+      "name": "matplotlib",
+      "version": "3.11.2",
+      "score": 84,
+      "top_rule": "EXFIL-FLOW"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "mypy",
+      "version": "2.5.0",
+      "score": 80,
+      "top_rule": "COLLECT-BROWSER"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "sympy",
+      "version": "1.14.0",
+      "score": 71,
+      "top_rule": "EXEC-DYNAMIC"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "open",
+      "version": "11.0.4",
+      "score": 69,
+      "top_rule": "COLLECT-BROWSER"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "paramiko",
+      "version": "5.1.0",
+      "score": 58,
+      "top_rule": "NATIVE-SHELLCODE"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "execnet",
+      "version": "2.1.2",
+      "score": 48,
+      "top_rule": "NET-DOWNLOAD-EXEC"
+    }
+  ],
+  "false_negatives": []
+}
