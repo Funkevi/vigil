@@ -13,3 +13,8 @@ eval/data/
 *.log
 .env
 .DS_Store
+
+# python packaging
+*.egg-info/
+build/
+dist/

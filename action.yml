@@ -1,0 +1,24 @@
+name: Vigil supply-chain scan
+description: Scan npm and PyPI dependencies for malicious packages, typosquats and dependency confusion
+branding: { icon: shield, color: purple }
+inputs:
+  path: { description: Folder containing lockfiles, default: "." }
+  fail-on: { description: "malicious | suspicious | low", default: suspicious }
+  sarif: { description: Upload results to GitHub code scanning, default: "true" }
+  deep: { description: Number of riskiest packages to deep-scan, default: "10" }
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with: { python-version: "3.12" }
+    - shell: bash
+      run: pip install --quiet "git+https://github.com/Funkevi/vigil.git@${{ github.action_ref || 'main' }}"
+    - id: scan
+      shell: bash
+      run: vigil project "${{ inputs.path }}" --deep "${{ inputs.deep }}" --fail-on "${{ inputs.fail-on }}" --sarif vigil.sarif --md vigil.md
+    - if: always() && inputs.sarif == 'true' && hashFiles('vigil.sarif') != ''
+      uses: github/codeql-action/upload-sarif@v3
+      with: { sarif_file: vigil.sarif, category: vigil }
+    - if: always() && hashFiles('vigil.md') != ''
+      shell: bash
+      run: cat vigil.md >> "$GITHUB_STEP_SUMMARY"
