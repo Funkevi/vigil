@@ -131,7 +131,8 @@ def build_meta(proj: dict, rel: dict, version: str) -> PackageMeta:
     if version in ordered:
         i = ordered.index(version)
         prev = ordered[i - 1] if i > 0 else None
-    repo = pick_repo(info.get("project_urls") or {}, info.get("home_page"))
+    urls = info.get("project_urls") or {}
+    repo = pick_repo(urls, info.get("home_page"))
     maint = []
     if info.get("author") or info.get("author_email"):
         maint.append(Maintainer(name=info.get("author"), email=info.get("author_email")))

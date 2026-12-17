@@ -1,29 +1,29 @@
 {
-  "generated_at": "2026-12-17T18:38:26.976099+00:00",
+  "generated_at": "2026-12-17T18:43:39.043689+00:00",
   "version": "0.1.0",
   "mode": "static analysis + names + metadata (no sandbox)",
   "threshold": 45,
   "config": "Vigil without threat intel (headline)",
   "dataset": {
     "malicious": 0,
-    "benign": 300,
+    "benign": 188,
     "sources": [
       "top 150 packages per ecosystem (benign)"
     ],
     "split": "50/50 dev/test by package name",
     "notes": "Headline numbers exclude OSV threat intel, because the malicious samples come from public malware reports and an OSV lookup would simply recognise them. Samples were analysed in memory and never executed.",
-    "errors": 0
+    "errors": 112
   },
   "overall": {
     "precision": 0.0,
     "recall": 0.0,
     "f1": 0.0,
-    "accuracy": 0.97,
+    "accuracy": 0.9894,
     "tp": 0,
-    "fp": 9,
-    "tn": 291,
+    "fp": 2,
+    "tn": 186,
     "fn": 0,
-    "n": 300
+    "n": 188
   },
   "by_ecosystem": {
     "npm": {
@@ -41,12 +41,12 @@
       "precision": 0.0,
       "recall": 0.0,
       "f1": 0.0,
-      "accuracy": 0.94,
+      "accuracy": 0.9474,
       "tp": 0,
-      "fp": 9,
-      "tn": 141,
+      "fp": 2,
+      "tn": 36,
       "fn": 0,
-      "n": 150
+      "n": 38
     }
   },
   "by_split": {
@@ -54,23 +54,23 @@
       "precision": 0.0,
       "recall": 0.0,
       "f1": 0.0,
-      "accuracy": 0.9732,
+      "accuracy": 1.0,
       "tp": 0,
-      "fp": 4,
-      "tn": 145,
+      "fp": 0,
+      "tn": 97,
       "fn": 0,
-      "n": 149
+      "n": 97
     },
     "test": {
       "precision": 0.0,
       "recall": 0.0,
       "f1": 0.0,
-      "accuracy": 0.9669,
+      "accuracy": 0.978,
       "tp": 0,
-      "fp": 5,
-      "tn": 146,
+      "fp": 2,
+      "tn": 89,
       "fn": 0,
-      "n": 151
+      "n": 91
     }
   },
   "ablations": [
@@ -80,12 +80,12 @@
       "precision": 0.0,
       "recall": 0.0,
       "f1": 0.0,
-      "accuracy": 0.97,
+      "accuracy": 0.9894,
       "tp": 0,
-      "fp": 9,
-      "tn": 291,
+      "fp": 2,
+      "tn": 186,
       "fn": 0,
-      "n": 300
+      "n": 188
     },
     {
       "name": "Everything, including OSV malware reports",
@@ -93,12 +93,12 @@
       "precision": 0.0,
       "recall": 0.0,
       "f1": 0.0,
-      "accuracy": 0.97,
+      "accuracy": 0.9894,
       "tp": 0,
-      "fp": 9,
-      "tn": 291,
+      "fp": 2,
+      "tn": 186,
       "fn": 0,
-      "n": 300
+      "n": 188
     },
     {
       "name": "Code analysis only",
@@ -106,12 +106,12 @@
       "precision": 0.0,
       "recall": 0.0,
       "f1": 0.0,
-      "accuracy": 0.98,
+      "accuracy": 0.9894,
       "tp": 0,
-      "fp": 6,
-      "tn": 294,
+      "fp": 2,
+      "tn": 186,
       "fn": 0,
-      "n": 300
+      "n": 188
     },
     {
       "name": "Without code analysis (names, metadata, provenance)",
@@ -119,12 +119,12 @@
       "precision": 0.0,
       "recall": 0.0,
       "f1": 0.0,
-      "accuracy": 0.9933,
+      "accuracy": 1.0,
       "tp": 0,
-      "fp": 2,
-      "tn": 298,
+      "fp": 0,
+      "tn": 188,
       "fn": 0,
-      "n": 300
+      "n": 188
     },
     {
       "name": "Without typosquat / confusion checks",
@@ -132,12 +132,12 @@
       "precision": 0.0,
       "recall": 0.0,
       "f1": 0.0,
-      "accuracy": 0.9767,
+      "accuracy": 0.9894,
       "tp": 0,
-      "fp": 7,
-      "tn": 293,
+      "fp": 2,
+      "tn": 186,
       "fn": 0,
-      "n": 300
+      "n": 188
     }
   ],
   "curve": [
@@ -248,25 +248,11 @@
     }
   ],
   "timing": {
-    "median_s": 4.79,
-    "p95_s": 31.01,
-    "total_s": 2868.4
+    "median_s": 1.54,
+    "p95_s": 18.09,
+    "total_s": 1162.3
   },
   "false_positives": [
-    {
-      "ecosystem": "pypi",
-      "name": "pytest",
-      "version": "9.2.0",
-      "score": 79,
-      "top_rule": "IMPACT-REVSHELL"
-    },
-    {
-      "ecosystem": "pypi",
-      "name": "click",
-      "version": "8.5.1",
-      "score": 72,
-      "top_rule": "IMPACT-REVSHELL"
-    },
     {
       "ecosystem": "pypi",
       "name": "huggingface-hub",
@@ -276,45 +262,10 @@
     },
     {
       "ecosystem": "pypi",
-      "name": "tqdm",
-      "version": "4.70.2",
-      "score": 49,
-      "top_rule": "NET-IOC"
-    },
-    {
-      "ecosystem": "pypi",
-      "name": "rpds-py",
-      "version": "2026.9.1",
-      "score": 48,
-      "top_rule": "PROV-MISMATCH"
-    },
-    {
-      "ecosystem": "pypi",
-      "name": "jsonschema-specifications",
-      "version": "2025.9.1",
-      "score": 48,
-      "top_rule": "PROV-MISMATCH"
-    },
-    {
-      "ecosystem": "pypi",
-      "name": "urllib3",
-      "version": "2.8.1",
-      "score": 46,
-      "top_rule": "NET-DNS"
-    },
-    {
-      "ecosystem": "pypi",
       "name": "coverage",
       "version": "7.18.0",
       "score": 46,
       "top_rule": "HOOK-PTH"
-    },
-    {
-      "ecosystem": "pypi",
-      "name": "attrs",
-      "version": "26.1.0",
-      "score": 46,
-      "top_rule": "PROV-MISMATCH"
     }
   ],
   "false_negatives": []
