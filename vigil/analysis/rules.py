@@ -6,6 +6,7 @@ Contexts
   startup  code that runs every time Python starts (.pth files)
   import   code that runs as soon as the package is imported/required
   runtime  code that only runs when your program calls it
+  dormant  tests, docs, CI scripts and vendored tooling that nothing runs automatically
 """
 from __future__ import annotations
 
@@ -34,6 +35,8 @@ class Rule:
             return self.import_
         if context in ("metadata", "name", "intel", "sandbox", "provenance", None):
             return self.install
+        if context == "dormant":  # tests, docs, CI scripts, vendored tooling: never run on install or import
+            return self.runtime if self.runtime.rank <= Severity.low.rank else Severity.low
         return self.runtime
 
 
@@ -150,6 +153,10 @@ _R = [
          "npm replaced this package with a security placeholder after it was found to be malicious."),
     Rule("INTEL-VULN", "Has known vulnerabilities", "vulnerability", Stage.trust, S.low, S.low, S.low,
          "Published CVEs/GHSAs affect this version. Not malware, but worth upgrading."),
+    Rule("DEP-MALICIOUS", "Depends on a known malicious package", "threat-intel", Stage.delivery, S.critical, S.critical, S.critical,
+         "One of the packages this one pulls in is listed as malware by OSV / OpenSSF (the event-stream attack worked this way)."),
+    Rule("DEP-TYPOSQUAT", "Depends on a package with a look-alike name", "typosquatting", Stage.delivery, S.medium, S.medium, S.medium,
+         "A dependency's name imitates a popular package."),
     # ---- dynamic ---------------------------------------------------------------------------------
     Rule("DYN-HONEYTOKEN", "Stole planted fake secrets", "sandbox", Stage.exfiltration, S.critical, S.critical, S.critical,
          "In the sandbox, a fake credential Vigil planted was seen leaving the package. This is proof of data theft."),

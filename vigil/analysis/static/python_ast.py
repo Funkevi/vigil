@@ -40,6 +40,12 @@ NET_PREFIXES = (
     "socket.socket", "socket.create_connection", "aiohttp.", "httpx.", "urllib3.", "smtplib.", "ftplib.",
     "telnetlib.", "paramiko.", "websocket.", "websockets.", "pycurl.", "tornado.httpclient", "xmlrpc.client.",
 )
+NET_VERBS = {"get", "post", "put", "delete", "patch", "head", "options", "request", "urlopen", "urlretrieve", "Request",
+             "Session", "Client", "AsyncClient", "PoolManager", "ProxyManager", "HTTPConnection", "HTTPSConnection",
+             "HTTPConnectionPool", "HTTPSConnectionPool", "connection_from_url", "socket", "create_connection",
+             "connect", "SMTP", "SMTP_SSL", "FTP", "FTP_TLS", "Telnet", "SSHClient", "ClientSession", "WebSocket",
+             "create_connection", "WebSocketApp", "Curl", "AsyncHTTPClient", "HTTPClient", "ServerProxy", "fetch",
+             "send", "sendall", "sendto", "sendmail", "stream", "build_opener", "OpenerDirector"}
 NET_EXCLUDE = ("requests.exceptions", "requests.utils", "requests.structures", "requests.adapters.HTTPAdapter",
                "urllib.request.pathname2url", "urllib.request.url2pathname", "socket.socket.setsockopt",
                "http.client.responses", "httpx.Timeout", "httpx.Limits")
@@ -53,6 +59,10 @@ FILE_FUNCS = {"open", "io.open", "codecs.open", "pathlib.Path", "os.listdir", "o
 NATIVE_RE = re.compile(r"(VirtualAlloc|VirtualProtect|CreateThread|RtlMoveMemory|WriteProcessMemory|"
                        r"CreateRemoteThread|NtAllocateVirtualMemory|mprotect|PROT_EXEC)")
 SECRET_LABELS = {"env", "secret", "recon", "envsecret"}
+TAINT_SOURCE_RE = re.compile(r"environ|getenv|gethostname|getuser|getlogin|platform\.|uname|getnode|getfqdn|expanduser|"
+                             r"b64decode|decompress|unhexlify|fromhex|marshal|pickle|open\(|read_text|read_bytes|Path\(")
+TAINT_SINK_RE = re.compile(r"request|urlopen|urllib|socket|http|smtp|ftp|telnet|paramiko|websocket|curl|dns|exec\(|"
+                           r"eval\(|compile\(|system\(|Popen|subprocess|send")
 
 
 def exfil_labels(labels: set[str], ctx: str) -> list[str]:
@@ -128,10 +138,12 @@ class PythonAnalyzer:
         except (SyntaxError, ValueError, RecursionError, MemoryError):
             self.fallback()
             return
+        self.nodes = list(ast.walk(tree))  # walk once, reuse everywhere
         self.collect_imports(tree)
         self.assign_contexts(tree)
-        self.compute_taint(tree)
-        for node in ast.walk(tree):
+        if TAINT_SOURCE_RE.search(self.src) and TAINT_SINK_RE.search(self.src):
+            self.compute_taint(tree)
+        for node in self.nodes:
             if isinstance(node, ast.Call):
                 self.visit_call(node)
             elif isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
@@ -143,7 +155,7 @@ class PythonAnalyzer:
         self.file_level_checks()
 
     def collect_imports(self, tree: ast.AST) -> None:
-        for n in ast.walk(tree):
+        for n in self.nodes:
             if isinstance(n, ast.Import):
                 for a in n.names:
                     self.imports.add(a.name)
@@ -280,7 +292,8 @@ class PythonAnalyzer:
     def compute_taint(self, tree: ast.AST) -> None:
         assigns: list[tuple[int, list[ast.AST], ast.AST]] = []
         returns: list[tuple[str, int, ast.AST]] = []
-        for n in ast.walk(tree):
+        func_name = {id(n): n.name for n in self.nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        for n in self.nodes:
             s = self.scope_of.get(id(n), 0)
             if isinstance(n, ast.Assign):
                 assigns.append((s, n.targets, n.value))
@@ -294,10 +307,8 @@ class PythonAnalyzer:
                         assigns.append((s, [item.optional_vars], item.context_expr))
             elif isinstance(n, ast.NamedExpr):
                 assigns.append((s, [n.target], n.value))
-            elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                for r in ast.walk(n):
-                    if isinstance(r, ast.Return) and r.value is not None:
-                        returns.append((n.name, id(n), r.value))
+            elif isinstance(n, ast.Return) and n.value is not None and s in func_name:
+                returns.append((func_name[s], s, n.value))
         for _ in range(4):
             changed = False
             for s, targets, value in assigns:
@@ -386,7 +397,7 @@ class PythonAnalyzer:
                     self.hit("EXEC-DYNAMIC", call, 0.6, target=q)
             self.try_literal_payloads(call, ctx)
 
-        if q.startswith(NET_PREFIXES) and not q.startswith(NET_EXCLUDE) and not q.endswith(("Error", "Exception", "Timeout")):
+        if q.startswith(NET_PREFIXES) and not q.startswith(NET_EXCLUDE) and q.rsplit(".", 1)[-1] in NET_VERBS:
             url = self.url_in(call)
             self.network_hit(call, q, url)
             labels = set()
@@ -464,8 +475,8 @@ class PythonAnalyzer:
             if ip:
                 self.hit("NET-RAW-IP", node, 0.8, target=ip)
                 return
-        self.hit("NET-CALL", node, 0.7, target=P.url_host(url) if url and "://" in url else q,
-                 detail=url[:200] if url else None)
+        host = P.url_host(url) if url and "://" in url else None
+        self.hit("NET-CALL", node, 0.7, target=host or q, host=host, detail=url[:200] if url else None)
 
     def try_literal_payloads(self, call: ast.Call, ctx: str) -> None:
         for s in self.strings_in(call):

@@ -20,8 +20,10 @@ PY_EXT = (".py", ".pyw")
 SH_EXT = (".sh", ".bash", ".ps1", ".bat", ".cmd")
 NPM_HOOKS = ("preinstall", "install", "postinstall")
 NATIVE_LIB_EXT = (".node", ".so", ".pyd", ".dll", ".dylib", ".a", ".lib", ".o", ".obj", ".wasm")
-CTX_RANK = {"install": 4, "startup": 4, "import": 3, "runtime": 1}
+CTX_RANK = {"install": 4, "startup": 4, "import": 3, "runtime": 1, "dormant": 0}
 SKIP_DIRS = re.compile(r"(^|/)(node_modules|\.git)/")
+DORMANT_RE = re.compile(r"(^|/)(tests?|testing|__tests__|spec|docs?|examples?|samples?|benchmarks?|bench|ci|\.github|"
+                        r"\.circleci|tools|scripts|vendored-[^/]+|third_party|thirdparty|vendor|fixtures?|demo|site)/", re.I)
 
 
 @dataclass
@@ -46,7 +48,23 @@ def _is_executable(data: bytes, path: str) -> bool:
         data[:2] == b"MZ" and path.lower().endswith((".exe", ".scr", ".com", "")) and b"PE\x00\x00" in data[:1024])
 
 
+def light_scan(path: str, text: str, ctx: str, col: Collector) -> None:
+    """Fast pattern scan for code that never runs automatically (tests, docs, CI, vendored
+    tooling) or for runtime code once the analysis time budget is spent."""
+    from .. import patterns as P
+    for ind, kind in P.ioc_match(text):
+        if kind not in P.WEAK_IOC:
+            col.hit("NET-IOC", ctx, path, None, None, 0.5, target=ind, detail=kind)
+    for rule, m in P.string_indicators(text):
+        if rule in ("COLLECT-BROWSER", "COLLECT-WALLET", "IMPACT-MINER", "IMPACT-REVSHELL", "WORM-PROPAGATE"):
+            col.hit(rule, ctx, path, None, None, 0.45, target=m)
+    if re.search(r"\b(exec|eval)\s*\(\s*(base64|zlib|marshal|codecs|Buffer\.from|atob)", text):
+        col.hit("OBF-EXEC-DECODED", ctx, path, None, None, 0.6, detail="pattern match (light scan)")
+
+
 class StaticEngine:
+    budget_s = 45.0
+
     def __init__(self, vfs: VFS, ecosystem: str, meta: PackageMeta | None = None) -> None:
         self.vfs, self.eco, self.meta = vfs, ecosystem, meta
         self.col = Collector()
@@ -85,6 +103,8 @@ class StaticEngine:
 
     def follow_js(self, entries: list[str], ctx: str) -> None:
         queue = [e for e in entries if e]
+        for e in queue:
+            self.set_ctx(e, ctx)
         seen = set()
         while queue:
             p = queue.pop()
@@ -298,13 +318,33 @@ class StaticEngine:
             self.npm()
         else:
             self.pypi()
-        for p, data in self.vfs.files.items():
+        import time as _time
+        t0 = _time.monotonic()
+        def order(item):
+            path = item[0]
+            c = self.ctx.get(path) or ("dormant" if DORMANT_RE.search(path) else "runtime")
+            return -CTX_RANK.get(c, 0), len(item[1])
+        import hashlib
+        seen_hashes: dict[bytes, str] = {}
+        for p, data in sorted(self.vfs.files.items(), key=order):
             if SKIP_DIRS.search(p):
                 continue
+            if self.eco == "pypi" and len(data) > 256 and p.endswith(PY_EXT + JS_EXT):
+                h = hashlib.blake2b(data, digest_size=16).digest()
+                if h in seen_hashes and not p.endswith(".pth"):
+                    continue  # identical copy in the sdist and the wheel: analyze once
+                seen_hashes[h] = p
             low = p.lower()
-            ctx = self.ctx.get(p, "runtime")
+            ctx = self.ctx.get(p)
             if low.endswith(JS_EXT) or low.endswith(PY_EXT) or low.endswith(SH_EXT):
                 lang = "js" if low.endswith(JS_EXT) else "py" if low.endswith(PY_EXT) else "sh"
+                if ctx is None:
+                    ctx = "dormant" if (lang == "sh" or DORMANT_RE.search(p)) else "runtime"
+                    self.ctx[p] = ctx
+                over_budget = _time.monotonic() - t0 > self.budget_s
+                if ctx == "dormant" or (ctx == "runtime" and over_budget):
+                    light_scan(p, _decode(data[:400_000]), ctx, self.col)
+                    continue
                 if len(data) > settings.max_analyze_bytes and lang != "js":
                     data = data[: settings.max_analyze_bytes]
                 try:
@@ -312,7 +352,7 @@ class StaticEngine:
                 except RecursionError:
                     self.col.hit("OBF-BLOB", ctx, p, None, None, 0.4, detail="file too deeply nested to parse")
             elif _is_executable(data[:2048], p):
-                self.col.hit("BIN-EXECUTABLE", ctx if ctx != "runtime" else "runtime", p, None, None, 0.6,
+                self.col.hit("BIN-EXECUTABLE", ctx or "runtime", p, None, None, 0.6,
                              detail=f"{len(data):,} bytes")
         self.res.findings = self.col.findings
         self.res.decoded = self.col.decoded
@@ -320,7 +360,7 @@ class StaticEngine:
         flagged = self.col.flagged_files
         listing = []
         for p, data in sorted(self.vfs.files.items()):
-            listing.append({"path": p, "size": len(data), "context": self.ctx.get(p, "runtime"), "flagged": p in flagged})
+            listing.append({"path": p, "size": len(data), "context": self.ctx.get(p, "dormant" if DORMANT_RE.search(p) else "runtime"), "flagged": p in flagged})
         self.res.files = listing[:3000]
         return self.res
 

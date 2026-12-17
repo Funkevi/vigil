@@ -47,6 +47,13 @@ FILE_READ = {"fs.readFile", "fs.readFileSync", "fs.createReadStream", "fs.readdi
 FILE_WRITE = {"fs.writeFile", "fs.writeFileSync", "fs.appendFile", "fs.appendFileSync", "fs.createWriteStream",
               "fs.promises.writeFile", "fs.promises.appendFile", "fs-extra.outputFile", "fs-extra.writeFile",
               "node:fs.writeFileSync", "node:fs.appendFileSync", "fs.copyFileSync", "fs.symlinkSync"}
+JS_GLOBALS = {"fetch", "XMLHttpRequest", "WebSocket", "eval", "Function", "atob", "btoa", "Buffer", "process", "String",
+              "require", "module", "globalThis", "global", "window", "self", "setTimeout", "setInterval", "navigator",
+              "JSON", "Object", "unescape", "decodeURIComponent"}
+NET_CALLABLE = {"fetch", "axios", "got", "node-fetch", "request", "superagent", "needle", "phin", "bent", "ky",
+                "XMLHttpRequest", "WebSocket", "ws", "undici.fetch", "undici.request", "cross-fetch", "isomorphic-fetch"}
+NET_VERBS_JS = {"request", "get", "post", "put", "delete", "patch", "head", "connect", "createConnection", "Socket",
+                "fetch", "createSocket", "send", "stream", "options"}
 FUNC_TYPES = {"function_declaration", "generator_function_declaration", "function_expression", "function",
               "arrow_function", "generator_function", "method_definition"}
 SECRET = {"env", "secret", "recon", "envsecret"}
@@ -199,7 +206,7 @@ class JSAnalyzer:
                     self.note_require(req)
                 if value.type in ("function_expression", "arrow_function", "function") and name is not None and name.type == "identifier":
                     self.funcs[self.text(name)] = value
-                if not target:
+                if not target or not self.value_rooted(value):
                     continue
                 if name.type == "identifier":
                     self.aliases[self.text(name)] = target
@@ -237,6 +244,25 @@ class JSAnalyzer:
                 nm = n.child_by_field_name("name")
                 if nm is not None:
                     self.funcs[self.text(nm)] = n
+
+    def root_ident(self, n: Node | None) -> Node | None:
+        while n is not None and n.type in ("member_expression", "subscript_expression", "parenthesized_expression"):
+            n = n.child_by_field_name("object") if n.type != "parenthesized_expression" else (n.named_children[-1] if n.named_child_count else None)
+        return n
+
+    def value_rooted(self, value: Node) -> bool:
+        """True if the expression is a module (require/import) or a member of one, or a real global."""
+        if self.require_target(value):
+            return True
+        r = self.root_ident(value)
+        if r is None:
+            return False
+        if r.type == "call_expression":
+            return bool(self.require_target(r))
+        return r.type == "identifier" and (self.text(r) in self.aliases or self.text(r) in JS_GLOBALS)
+
+    def rooted(self, fn: Node | None) -> bool:
+        return fn is not None and self.value_rooted(fn)
 
     def note_require(self, mod: str) -> None:
         if mod.startswith("."):
@@ -322,7 +348,7 @@ class JSAnalyzer:
 
     def call_labels(self, n: Node) -> set[str]:
         fn = n.child_by_field_name("function")
-        q = self.qn(fn) or ""
+        q = (self.qn(fn) or "") if self.rooted(fn) else ""
         args = n.child_by_field_name("arguments")
         labels: set[str] = set()
         if q in RECON or q in RECON_LABEL_ONLY:
@@ -337,7 +363,7 @@ class JSAnalyzer:
             joined = "/".join(self.strings_in(n))
             if P.SECRET_FILE_RE.search(joined) or P.BROWSER_RE.search(joined) or P.WALLET_RE.search(joined):
                 labels.add("secret")
-        if q.startswith(NET_PREFIX):
+        if self.rooted(fn) and (q in NET_CALLABLE or (q.startswith(NET_PREFIX) and q.rsplit(".", 1)[-1] in NET_VERBS_JS)):
             labels.add("netobj")
         name = self.text(fn).rsplit(".", 1)[-1]
         if name in self.summaries:
@@ -499,7 +525,7 @@ class JSAnalyzer:
     def visit_call(self, n: Node) -> None:
         fn = n.child_by_field_name("function") if n.type == "call_expression" else n.child_by_field_name("constructor")
         args = n.child_by_field_name("arguments")
-        q = self.qn(fn) or ""
+        q = (self.qn(fn) or "") if self.rooted(fn) else ""
         ctx = self.ctx.get(n.id, self.base_ctx)
         arglist = args.named_children if args is not None else []
 
@@ -533,7 +559,7 @@ class JSAnalyzer:
                         if dec:
                             self.col.payload(self.path, self.line(n), dec[1], dec[0], ctx, self.depth)
 
-        if q.startswith(NET_PREFIX) and not q.endswith(("Agent", "STATUS_CODES", "globalAgent", "createServer", "Server")):
+        if q in NET_CALLABLE or (q.startswith(NET_PREFIX) and q.rsplit(".", 1)[-1] in NET_VERBS_JS):
             url = None
             for s in self.strings_in(args) if args is not None else []:
                 m = P.URL_RE.search(s)
@@ -603,8 +629,8 @@ class JSAnalyzer:
             if ip:
                 self.hit("NET-RAW-IP", n, 0.8, target=ip)
                 return
-        self.hit("NET-CALL", n, 0.7, target=(P.url_host(url) if url and "://" in url else None) or q,
-                 detail=url[:200] if url else None)
+        host = P.url_host(url) if url and "://" in url else None
+        self.hit("NET-CALL", n, 0.7, target=host or q, host=host, detail=url[:200] if url else None)
 
     def visit_string(self, n: Node) -> None:
         s = self.strval(n)

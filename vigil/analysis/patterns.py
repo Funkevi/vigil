@@ -148,22 +148,42 @@ SECRET_ENV_RE = re.compile(
 )
 
 
+# Cheap substring pre-filters: a regex only runs if one of its keywords occurs in the (lower-cased) text.
+_HINTS: list[tuple[str, re.Pattern, tuple[str, ...]]] = [
+    ("COLLECT-SECRET-FILE", SECRET_FILE_RE, (".ssh", "id_rsa", "id_ed25519", ".aws", ".npmrc", ".pypirc", ".netrc",
+                                             "credentials", ".docker", ".kube", "gh", "gcloud", ".azure", "/etc/",
+                                             "history", ".gnupg", "vault-token", "terraform", ".env", "wp-config",
+                                             "pgpass", "my.cnf")),
+    ("COLLECT-BROWSER", BROWSER_RE, ("local storage", "login data", "web data", "cookies", "local state",
+                                     "cryptunprotect", "win32crypt", "browser_cookie", "discord", "key4.db",
+                                     "logins.json", "opera", "yandex", "brave", "user data", "mfa.")),
+    ("COLLECT-WALLET", WALLET_RE, ("wallet", "exodus", "electrum", "atomic", "keystore", "nkbihfbe", "bfnaelmo",
+                                   "ibnejdfj", "fhbohima", "hnfankno", "coinomi", "guarda", "jaxx", "seed", "mnemonic",
+                                   "solana")),
+    ("PERSIST", PERSIST_RE, ("bashrc", "bash_profile", "zshrc", ".profile", "/etc/profile", "cron", "systemd",
+                             "autostart", "launchagents", "launchdaemons", "currentversion", "startup", "schtasks",
+                             "workflows", "rc.local", "init.d", "authorized_keys")),
+    ("IMPACT-MINER", MINER_RE, ("stratum", "xmrig", "donate-level", "cryptonight", "minexmr", "nanopool", "supportxmr",
+                                "moneroocean", "2miners", "nicehash", "hashvault", "c3pool")),
+    ("IMPACT-REVSHELL", REVSHELL_RE, ("/dev/tcp", "bash -i", "nc ", "ncat", "mkfifo", "socat", "pty.spawn", "tcpclient")),
+    ("IMPACT-DESTRUCTIVE", DESTRUCTIVE_RE, ("rm -rf", "rmtree", "remove-item", "format c")),
+    ("WORM-PROPAGATE", WORM_RE, ("npm publish", "/-/npm/v1/tokens", "whoami", "user/repos", "trufflehog", "shai-hulud",
+                                 "gh repo", "actions/secrets")),
+    ("NET-DOWNLOAD-EXEC", DOWNLOAD_EXEC_RE, ("curl", "wget", "iex", "downloadstring")),
+]
+_DISCORD_TOKEN_RE = re.compile(r"[MN][\w-]{23}\.[\w-]{6}\.[\w-]{27}")
+
+
 def string_indicators(s: str) -> list[tuple[str, str]]:
     """Classify a string constant: returns [(rule_id, matched_text)]."""
     out: list[tuple[str, str]] = []
     if len(s) < 4:
         return out
-    for rule, rx in (
-        ("COLLECT-SECRET-FILE", SECRET_FILE_RE),
-        ("COLLECT-BROWSER", BROWSER_RE),
-        ("COLLECT-WALLET", WALLET_RE),
-        ("PERSIST", PERSIST_RE),
-        ("IMPACT-MINER", MINER_RE),
-        ("IMPACT-REVSHELL", REVSHELL_RE),
-        ("IMPACT-DESTRUCTIVE", DESTRUCTIVE_RE),
-        ("WORM-PROPAGATE", WORM_RE),
-        ("NET-DOWNLOAD-EXEC", DOWNLOAD_EXEC_RE),
-    ):
+    low = s.lower()
+    for rule, rx, hints in _HINTS:
+        if not any(h in low for h in hints):
+            if not (rule == "COLLECT-BROWSER" and len(s) >= 59 and s.count(".") >= 2 and _DISCORD_TOKEN_RE.search(s)):
+                continue
         m = rx.search(s)
         if m:
             out.append((rule, m.group(0)[:120]))

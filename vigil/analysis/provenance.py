@@ -63,6 +63,16 @@ def _norm_repo(url: str | None) -> str | None:
     return f"{m.group(1)}/{m.group(2)}/{m.group(3).removesuffix('.git')}".lower()
 
 
+def repos_match(claimed: str | None, built: str | None) -> bool | None:
+    """Exact repo match, or a sibling repo of the same owner (e.g. numpy/numpy vs numpy/numpy-release)."""
+    if not claimed or not built:
+        return None
+    if claimed == built:
+        return True
+    c, b = claimed.split("/"), built.split("/")
+    return len(c) >= 2 and len(b) >= 2 and c[:2] == b[:2]
+
+
 def _cert_info(cert) -> dict:
     from cryptography import x509
     info: dict = {}
@@ -185,7 +195,7 @@ async def verify_npm(meta: PackageMeta, art: Artifact) -> ProvenanceResult:
     res.status = "verified"
     res.slsa_level = _level(res.builder)
     claimed, built = _norm_repo(meta.repository), _norm_repo(res.source_repo)
-    res.repo_matches_metadata = (claimed == built) if claimed and built else None
+    res.repo_matches_metadata = repos_match(claimed, built)
     res.summary = (f"Built by {'GitHub Actions' if 'github' in (res.issuer or res.builder or '') else 'CI'} from "
                    f"{built or res.source_repo}" + (f" @ {res.source_commit[:10]}" if res.source_commit else "")
                    + ". Signature, certificate chain and transparency-log entry verified with Sigstore.")
@@ -252,7 +262,7 @@ async def verify_pypi(meta: PackageMeta, arts: list[Artifact]) -> ProvenanceResu
             res.subject_digest_match = True
             res.slsa_level = 2
             claimed, built = _norm_repo(meta.repository), _norm_repo(res.source_repo)
-            res.repo_matches_metadata = (claimed == built) if claimed and built else None
+            res.repo_matches_metadata = repos_match(claimed, built)
             res.details.append(f"{art.filename}: {ptype}")
     if res.status == "verified":
         res.summary = (f"Published through {res.builder} from {res.source_repo}"

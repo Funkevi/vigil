@@ -34,7 +34,7 @@ def analyze(path: str, text: str, context: str, col: Collector, depth: int = 0, 
         if ip:
             col.hit("NET-RAW-IP", context, path, line, snippet, 0.8, target=ip)
         col.hit("NET-CALL", context, path, line, snippet, 0.8, target=net.group(1),
-                detail=url.group(0)[:200] if url else None)
+                host=P.url_host(url.group(0)) if url else None, detail=url.group(0)[:200] if url else None)
         if RECON_SUBST_RE.search(text) or ENV_DUMP_RE.search(text):
             col.hit("EXFIL-FLOW", context, path, line, snippet, 0.85,
                     labels=["recon" if RECON_SUBST_RE.search(text) else "env"], target=net.group(1))
