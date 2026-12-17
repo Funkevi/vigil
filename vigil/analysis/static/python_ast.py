@@ -527,9 +527,15 @@ class PythonAnalyzer:
                         self.hit("PERSIST", call, 0.85, target=m)
 
         # os.dup2(sock.fileno(), 0) style reverse shell
-        if q == "os.dup2" and call.args and isinstance(call.args[0], ast.Call) and \
+        # Only a *socket* duplicated onto stdin/stdout/stderr counts: test runners and CLIs dup2 temp files all the time.
+        if q == "os.dup2" and len(call.args) >= 2 and isinstance(call.args[0], ast.Call) and \
                 isinstance(call.args[0].func, ast.Attribute) and call.args[0].func.attr == "fileno":
-            self.hit("IMPACT-REVSHELL", call, 0.85, target="os.dup2(socket)")
+            recv = ast.unparse(call.args[0].func.value)
+            onto_std = isinstance(call.args[1], ast.Constant) and call.args[1].value in (0, 1, 2)
+            is_sock = bool(re.search(r"sock|conn", recv, re.I)) or bool(
+                re.search(rf"\b{re.escape(recv)}\s*=\s*socket\.(socket|create_connection)\b", self.src))
+            if onto_std and is_sock and ".connect" in self.src:
+                self.hit("IMPACT-REVSHELL", call, 0.85, target="os.dup2(socket)")
         if q in ("winreg.SetValueEx", "_winreg.SetValueEx", "winreg.CreateKey", "winreg.CreateKeyEx"):
             self.hit("PERSIST", call, 0.7, target=q)
 

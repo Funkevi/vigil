@@ -316,6 +316,7 @@ def sandbox_build() -> None:
 def eval_cmd(malicious: Optional[Path] = typer.Option(None, help="Folder of password-protected malware sample zips "
                                                                   "(<npm|pypi>/<name>/<version>/*.zip, password 'infected')"),
              benign: int = typer.Option(100, help="How many top packages per ecosystem to use as the benign set"),
+             benign_skip: int = typer.Option(0, help="Skip this many of the most popular first (for a fresh held-out set)"),
              limit: Optional[int] = typer.Option(None, help="At most this many malicious samples per ecosystem"),
              concurrency: int = typer.Option(4),
              out_path: Path = typer.Option(Path("eval/results/latest.json"), "--out"),
@@ -334,9 +335,9 @@ def eval_cmd(malicious: Optional[Path] = typer.Option(None, help="Folder of pass
             bar.update(task, completed=done, total=total, last=f"{mark} {'MAL' if s.label else 'ok '} {s.ecosystem}:{s.name}"[:70])
 
         res = asyncio.run(run_eval(malicious_dir=malicious, benign_per_eco=benign, malicious_per_eco=limit,
-                                   concurrency=concurrency, cache_path=cache, progress=tick,
+                                   concurrency=concurrency, cache_path=cache, progress=tick, benign_skip=benign_skip,
                                    sources_note=source or (["DataDog malicious-software-packages-dataset"] if malicious else [])
-                                   + [f"top {benign} packages per ecosystem (benign)"]))
+                                   + [f"{'top' if not benign_skip else f'popularity ranks {benign_skip + 1}-{benign_skip + benign} of the'} {benign if not benign_skip else 'most-downloaded'} packages per ecosystem (benign)"]))
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(res, indent=2), encoding="utf-8")
     o = res["overall"]

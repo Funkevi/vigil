@@ -1,0 +1,321 @@
+{
+  "generated_at": "2026-12-17T18:38:26.976099+00:00",
+  "version": "0.1.0",
+  "mode": "static analysis + names + metadata (no sandbox)",
+  "threshold": 45,
+  "config": "Vigil without threat intel (headline)",
+  "dataset": {
+    "malicious": 0,
+    "benign": 300,
+    "sources": [
+      "top 150 packages per ecosystem (benign)"
+    ],
+    "split": "50/50 dev/test by package name",
+    "notes": "Headline numbers exclude OSV threat intel, because the malicious samples come from public malware reports and an OSV lookup would simply recognise them. Samples were analysed in memory and never executed.",
+    "errors": 0
+  },
+  "overall": {
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "accuracy": 0.97,
+    "tp": 0,
+    "fp": 9,
+    "tn": 291,
+    "fn": 0,
+    "n": 300
+  },
+  "by_ecosystem": {
+    "npm": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 1.0,
+      "tp": 0,
+      "fp": 0,
+      "tn": 150,
+      "fn": 0,
+      "n": 150
+    },
+    "pypi": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.94,
+      "tp": 0,
+      "fp": 9,
+      "tn": 141,
+      "fn": 0,
+      "n": 150
+    }
+  },
+  "by_split": {
+    "dev": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.9732,
+      "tp": 0,
+      "fp": 4,
+      "tn": 145,
+      "fn": 0,
+      "n": 149
+    },
+    "test": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.9669,
+      "tp": 0,
+      "fp": 5,
+      "tn": 146,
+      "fn": 0,
+      "n": 151
+    }
+  },
+  "ablations": [
+    {
+      "name": "Vigil without threat intel (headline)",
+      "description": "the configuration reported above",
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.97,
+      "tp": 0,
+      "fp": 9,
+      "tn": 291,
+      "fn": 0,
+      "n": 300
+    },
+    {
+      "name": "Everything, including OSV malware reports",
+      "description": "sources: dynamic, intel, name, provenance, reputation, static",
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.97,
+      "tp": 0,
+      "fp": 9,
+      "tn": 291,
+      "fn": 0,
+      "n": 300
+    },
+    {
+      "name": "Code analysis only",
+      "description": "sources: static",
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.98,
+      "tp": 0,
+      "fp": 6,
+      "tn": 294,
+      "fn": 0,
+      "n": 300
+    },
+    {
+      "name": "Without code analysis (names, metadata, provenance)",
+      "description": "sources: name, provenance, reputation",
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.9933,
+      "tp": 0,
+      "fp": 2,
+      "tn": 298,
+      "fn": 0,
+      "n": 300
+    },
+    {
+      "name": "Without typosquat / confusion checks",
+      "description": "sources: dynamic, provenance, reputation, static",
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.9767,
+      "tp": 0,
+      "fp": 7,
+      "tn": 293,
+      "fn": 0,
+      "n": 300
+    }
+  ],
+  "curve": [
+    {
+      "threshold": 0,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 5,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 10,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 15,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 20,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 25,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 30,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 35,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 40,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 45,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 50,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 55,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 60,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 65,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 70,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 75,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 80,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 85,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 90,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 95,
+      "precision": 0.0,
+      "recall": 0.0
+    },
+    {
+      "threshold": 100,
+      "precision": 0.0,
+      "recall": 0.0
+    }
+  ],
+  "timing": {
+    "median_s": 4.79,
+    "p95_s": 31.01,
+    "total_s": 2868.4
+  },
+  "false_positives": [
+    {
+      "ecosystem": "pypi",
+      "name": "pytest",
+      "version": "9.2.0",
+      "score": 79,
+      "top_rule": "IMPACT-REVSHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "click",
+      "version": "8.5.1",
+      "score": 72,
+      "top_rule": "IMPACT-REVSHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "huggingface-hub",
+      "version": "2.8.0",
+      "score": 61,
+      "top_rule": "NET-IOC"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "tqdm",
+      "version": "4.70.2",
+      "score": 49,
+      "top_rule": "NET-IOC"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "rpds-py",
+      "version": "2026.9.1",
+      "score": 48,
+      "top_rule": "PROV-MISMATCH"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "jsonschema-specifications",
+      "version": "2025.9.1",
+      "score": 48,
+      "top_rule": "PROV-MISMATCH"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "urllib3",
+      "version": "2.8.1",
+      "score": 46,
+      "top_rule": "NET-DNS"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "coverage",
+      "version": "7.18.0",
+      "score": 46,
+      "top_rule": "HOOK-PTH"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "attrs",
+      "version": "26.1.0",
+      "score": 46,
+      "top_rule": "PROV-MISMATCH"
+    }
+  ],
+  "false_negatives": []
+}

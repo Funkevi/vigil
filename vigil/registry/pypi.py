@@ -84,6 +84,45 @@ def _parse_requires(reqs: list[str] | None) -> dict[str, str]:
     return out
 
 
+_FORGE = re.compile(r"^https?://(?:www\.)?(github\.com|gitlab\.com|codeberg\.org|bitbucket\.org)/([^/#?\s]+)/([^/#?\s]+)", re.I)
+_NOT_REPO_OWNERS = {"sponsors", "orgs", "users", "settings", "marketplace", "apps", "features", "topics", "collections"}
+
+
+def repo_root(url: str | None) -> str | None:
+    """https://github.com/o/r/issues/1 -> https://github.com/o/r ; None for Sponsors/Funding-style links."""
+    m = _FORGE.match((url or "").strip())
+    if not m or m.group(2).lower() in _NOT_REPO_OWNERS:
+        return None
+    name = re.sub(r"\.git$", "", m.group(3))
+    return f"https://{m.group(1).lower()}/{m.group(2)}/{name}"
+
+
+def pick_repo(project_urls: dict[str, str], home_page: str | None = None) -> str | None:
+    """The package's source repository from PyPI project_urls, preferring explicit Source/Repository labels and
+    ignoring funding, sponsor, documentation and issue-tracker links."""
+    ranked: list[tuple[int, str]] = []
+    for key, val in project_urls.items():
+        k = key.lower().replace("-", " ").replace("_", " ")
+        root = repo_root(val)
+        if not root:
+            continue
+        if any(w in k for w in ("fund", "sponsor", "donat", "tidelift", "changelog", "release notes")):
+            rank = 9
+        elif any(w in k for w in ("source", "repository", "repo", "code", "github", "gitlab")):
+            rank = 0
+        elif any(w in k for w in ("home", "url")):
+            rank = 2
+        elif any(w in k for w in ("issue", "bug", "tracker")):
+            rank = 3
+        else:
+            rank = 4
+        ranked.append((rank, root))
+    if home_page and repo_root(home_page):
+        ranked.append((2, repo_root(home_page)))  # type: ignore[arg-type]
+    ranked = [r for r in ranked if r[0] < 9]
+    return min(ranked)[1] if ranked else None
+
+
 def build_meta(proj: dict, rel: dict, version: str) -> PackageMeta:
     info = rel.get("info") or {}
     times = _release_times(proj)
@@ -92,12 +131,7 @@ def build_meta(proj: dict, rel: dict, version: str) -> PackageMeta:
     if version in ordered:
         i = ordered.index(version)
         prev = ordered[i - 1] if i > 0 else None
-    urls = info.get("project_urls") or {}
-    repo = None
-    for key, val in urls.items():
-        if any(k in key.lower() for k in ("source", "repository", "code", "github")) or "github.com" in (val or ""):
-            repo = val
-            break
+    repo = pick_repo(info.get("project_urls") or {}, info.get("home_page"))
     maint = []
     if info.get("author") or info.get("author_email"):
         maint.append(Maintainer(name=info.get("author"), email=info.get("author_email")))

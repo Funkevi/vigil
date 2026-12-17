@@ -126,11 +126,11 @@ def discover_malicious(root: Path, per_eco: int | None) -> list[Sample]:
     return out
 
 
-def discover_benign(per_eco: int) -> list[Sample]:
+def discover_benign(per_eco: int, skip: int = 0) -> list[Sample]:
     out = []
     for eco in ("npm", "pypi"):
         _, _, ranked = popular(eco)
-        for name in ranked[:per_eco]:
+        for name in ranked[skip:skip + per_eco]:
             out.append(Sample(eco, name, "latest", 0, split_of(eco, name)))
     return out
 
@@ -237,12 +237,13 @@ def summarize(samples: list[Sample], threshold: int, mode: str, sources_note: li
 # ------------------------------------------------------------------------------------------------ driver
 
 async def run_eval(*, malicious_dir: Path | None, benign_per_eco: int, malicious_per_eco: int | None, concurrency: int,
+                   benign_skip: int = 0,
                    cache_path: Path, timeout: float = 180, progress: Callable[[int, int, Sample], None] | None = None,
                    sources_note: list[str] | None = None) -> dict[str, Any]:
     samples: list[Sample] = []
     if malicious_dir and malicious_dir.is_dir():
         samples += discover_malicious(malicious_dir, malicious_per_eco)
-    samples += discover_benign(benign_per_eco)
+    samples += discover_benign(benign_per_eco, benign_skip)
     cache: dict[str, dict] = {}
     if cache_path.exists():
         for line in cache_path.read_text(encoding="utf-8").splitlines():
