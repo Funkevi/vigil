@@ -127,7 +127,7 @@ def sentence(f: Finding) -> str:
     if r == "EXFIL-FLOW":
         labels = f.evidence.get("labels") or []
         what = ", ".join({"env": "your environment variables", "secret": "credential files", "envsecret": "secret tokens",
-                          "recon": "your hostname and username"}.get(x, x) for x in labels) or "sensitive data"
+                          "recon": "your hostname and username", "envpart": "data derived from your environment"}.get(x, x) for x in labels) or "sensitive data"
         return f"It sends {what} to {t or 'a remote server'} {when}."
     if r == "COLLECT-ENV-DUMP":
         return f"It collects all of your environment variables {when}."
@@ -178,6 +178,26 @@ def sentence(f: Finding) -> str:
         return f"It depends on {t}, a known malicious package."
     if r == "DEP-TYPOSQUAT":
         return f"It depends on {t}, which looks like a typosquat."
+    if r == "CONFUSION-UNCLAIMED":
+        return "Nobody has published this name on the public registry, so an attacker could claim it (dependency confusion)."
+    if r == "DEP-INSTALL-SCRIPT":
+        return "It runs code at install time."
+    if r == "DEP-DEPRECATED":
+        return f"This release is deprecated or yanked: {_ev(f, 'detail')[:120]}."
+    if r == "REP-NEW-RELEASE":
+        return f"This version was released very recently ({_ev(f, 'detail')})."
+    if r == "DEP-REMOTE":
+        return f"It is installed from {t[:80] or 'a URL'} instead of the registry, bypassing registry malware checks."
+    if r == "INTEL-VULN":
+        return f"It has known vulnerabilities ({t[:80]})."
+    if r == "EXEC-DYNAMIC":
+        return f"It evaluates dynamically built code {when}."
+    if r == "PROV-INVALID":
+        return "Its signed provenance failed verification."
+    if r == "PROV-MISMATCH":
+        return f"Its signed provenance says it was built from {t}, not the repository its metadata claims."
+    if r == "REP-NEW":
+        return "The package itself is brand new."
     return f"{f.title}."
 
 

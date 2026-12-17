@@ -39,6 +39,7 @@ class Settings:
     http_timeout: float = 30.0
     max_concurrent_scans: int = field(default_factory=lambda: int(os.environ.get("VIGIL_MAX_CONCURRENT", "3")))
     max_dep_tree: int = 400
+    max_project_deps: int = field(default_factory=lambda: int(os.environ.get("VIGIL_MAX_PROJECT_DEPS", "3000")))
     cors_origins: list[str] = field(default_factory=lambda: _env_list("VIGIL_CORS_ORIGINS"))
 
     def ensure_dirs(self) -> None:

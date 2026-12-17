@@ -209,3 +209,94 @@ class ScanResult(BaseModel):
     timings: dict[str, float] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
     options: dict[str, Any] = Field(default_factory=dict)
+
+
+class ProjectDep(BaseModel):
+    ecosystem: Ecosystem
+    name: str
+    version: str | None = None
+    spec: str | None = None
+    purl: str = ""
+    direct: bool = False
+    dev: bool = False
+    optional: bool = False
+    source_file: str = ""
+    license: str | None = None
+    integrity: str | None = None
+    remote: str | None = None
+    install_script: bool | None = None
+    exists: bool | None = None
+    published_at: datetime | None = None
+    latest: str | None = None
+    deprecated: str | None = None
+    score: int = 0
+    verdict: Literal["clean", "low", "suspicious", "malicious"] = "clean"
+    reasons: list[str] = Field(default_factory=list)
+    findings: list[Finding] = Field(default_factory=list)
+    vulnerabilities: list[Vulnerability] = Field(default_factory=list)
+    deep_scanned: bool = False
+    deep_scan_id: str | None = None
+    lookalike_of: str | None = None
+
+
+class ProjectResult(BaseModel):
+    id: str
+    kind: Literal["project"] = "project"
+    created_at: datetime
+    duration_s: float = 0.0
+    name: str = "project"
+    files: list[str] = Field(default_factory=list)
+    ecosystems: list[str] = Field(default_factory=list)
+    score: int = 0
+    verdict: Literal["clean", "low", "suspicious", "malicious"] = "clean"
+    headline: str = ""
+    story: list[str] = Field(default_factory=list)
+    recommendation: str = ""
+    deps: list[ProjectDep] = Field(default_factory=list)
+    counts: dict[str, int] = Field(default_factory=dict)
+    timings: dict[str, float] = Field(default_factory=dict)
+    warnings: list[str] = Field(default_factory=list)
+    options: dict[str, Any] = Field(default_factory=dict)
+
+
+class FileChange(BaseModel):
+    path: str
+    change: Literal["added", "removed", "modified"]
+    old_size: int | None = None
+    new_size: int | None = None
+    added_lines: int = 0
+    removed_lines: int = 0
+    patch: str | None = None
+    context: str | None = None
+    flagged: bool = False
+
+
+class DiffResult(BaseModel):
+    id: str
+    kind: Literal["diff"] = "diff"
+    created_at: datetime
+    duration_s: float = 0.0
+    ecosystem: Ecosystem
+    name: str
+    from_version: str
+    to_version: str
+    score_from: int = 0
+    score_to: int = 0
+    verdict: Literal["clean", "low", "suspicious", "malicious"] = "clean"
+    headline: str = ""
+    summary: list[str] = Field(default_factory=list)
+    files: list[FileChange] = Field(default_factory=list)
+    new_findings: list[Finding] = Field(default_factory=list)
+    resolved_findings: list[Finding] = Field(default_factory=list)
+    hooks_from: dict[str, str] = Field(default_factory=dict)
+    hooks_to: dict[str, str] = Field(default_factory=dict)
+    deps_added: dict[str, str] = Field(default_factory=dict)
+    deps_removed: dict[str, str] = Field(default_factory=dict)
+    deps_changed: dict[str, list[str]] = Field(default_factory=dict)
+    publisher_from: str | None = None
+    publisher_to: str | None = None
+    maintainers_added: list[str] = Field(default_factory=list)
+    maintainers_removed: list[str] = Field(default_factory=list)
+    provenance_from: str | None = None
+    provenance_to: str | None = None
+    warnings: list[str] = Field(default_factory=list)

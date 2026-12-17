@@ -131,6 +131,18 @@ _R = [
          "The name wraps a popular package name with extra words (e.g. -js, python-, -utils)."),
     Rule("CONFUSION-INTERNAL", "Name matches your internal namespace", "dependency-confusion", Stage.delivery, S.critical, S.critical, S.critical,
          "A public package uses a name from your private namespace. Build tools may prefer it over your internal package."),
+    Rule("CONFUSION-UNCLAIMED", "Dependency name is not claimed on the public registry", "dependency-confusion", Stage.delivery,
+         S.high, S.high, S.high,
+         "Your project depends on a name nobody has published publicly. If any machine resolves it against the public "
+         "registry, an attacker can register the name and their code will be installed. Claim the name or use a scope."),
+    Rule("REP-NEW-RELEASE", "Version released in the last few days", "reputation", Stage.trust, S.low, S.low, S.low,
+         "Compromised releases of popular packages are usually caught within days. Waiting a little before adopting "
+         "brand-new versions (a 'cooldown') avoids most of them."),
+    Rule("DEP-INSTALL-SCRIPT", "Runs code when installed", "install", Stage.execution, S.low, S.low, S.low,
+         "This dependency runs a script at install time. That is normal for native modules, and it is how most "
+         "npm attacks execute."),
+    Rule("DEP-DEPRECATED", "Deprecated or yanked release", "reputation", Stage.trust, S.low, S.low, S.low,
+         "The maintainers marked this release as deprecated or yanked it."),
     Rule("CONFUSION-VERSION", "Suspiciously high version number", "dependency-confusion", Stage.delivery, S.medium, S.medium, S.medium,
          "Versions like 99.0.0 are used to win version resolution against a private package of the same name."),
     Rule("REP-NEW", "Very new package", "reputation", Stage.trust, S.low, S.low, S.low,
