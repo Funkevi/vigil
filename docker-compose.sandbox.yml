@@ -1,0 +1,12 @@
+# Adds sandbox detonation. The host must have Docker with the gVisor runtime ("runsc") registered:
+#   https://gvisor.dev/docs/user_guide/install/
+# Mounting the Docker socket gives this container control of the host's Docker, so:
+#   * always set VIGIL_API_TOKEN, and keep the port bound to localhost or behind an authenticating proxy;
+#   * detonations themselves run in separate gVisor containers with no network.
+services:
+  vigil:
+    user: "10001:${DOCKER_GID:-999}"   # DOCKER_GID = group id owning /var/run/docker.sock on the host
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      VIGIL_DOCKER: docker

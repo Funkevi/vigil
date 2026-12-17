@@ -77,10 +77,17 @@ async def status(refresh: bool = False) -> dict:
             rc, out, err = await docker("info", "--format", "{{json .Runtimes}}", timeout=25)
         except FileNotFoundError:
             rc, out, err = 127, b"", b"docker not found"
-        if rc != 0:
-            st["message"] = "Docker is not reachable. Install Docker and gVisor (see README) or set VIGIL_DOCKER."
+        try:
+            runtimes = json.loads(out.decode() or "null") if rc == 0 else None
+        except ValueError:
+            runtimes = None
+        if not isinstance(runtimes, dict):
+            # the docker CLI can exit 0 and print "null" when it cannot talk to the daemon
+            detail = err.decode(errors="replace").strip().splitlines()[-1:] if err else []
+            hint = " The Docker socket exists but this user may not have permission (check the docker group / DOCKER_GID)." \
+                if detail and "permission denied" in detail[0].lower() else ""
+            st["message"] = "Docker is not reachable. Install Docker and gVisor (see README) or set VIGIL_DOCKER." + hint
         else:
-            runtimes = json.loads(out.decode() or "{}")
             if "runsc" in runtimes and mode in ("auto", "gvisor"):
                 st["backend"] = "gvisor"
             elif mode == "runc" or os.environ.get("VIGIL_ALLOW_RUNC") == "1":

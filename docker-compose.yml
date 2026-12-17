@@ -1,0 +1,28 @@
+# Vigil: web UI + API on http://localhost:8000
+#   cp .env.example .env    # set VIGIL_API_TOKEN
+#   docker compose up -d
+# Sandbox detonation (needs gVisor on the host):  docker compose -f docker-compose.yml -f docker-compose.sandbox.yml up -d
+services:
+  vigil:
+    build: .
+    image: vigil:latest
+    restart: unless-stopped
+    ports:
+      - "${VIGIL_BIND:-127.0.0.1}:${VIGIL_PORT:-8000}:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      VIGIL_DATA_DIR: /data
+    volumes:
+      - vigil-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    mem_limit: 2g
+
+volumes:
+  vigil-data:

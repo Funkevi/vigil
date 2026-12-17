@@ -10,7 +10,7 @@ It catches **typosquatting**, **dependency confusion**, **hijacked releases** an
 
 Every scan also produces an **SBOM** (CycloneDX 1.6 and SPDX 2.3) — a list of every component in the software.
 
-> Status: **under active development.** This README describes the full design. Sections marked *(planned)* are not finished yet.
+> Status: **working end to end**: static analysis, gVisor sandbox detonation, provenance, project and version scans, SBOM/SARIF exports, web app, CLI, GitHub Action and Docker deployment. The full public-dataset benchmark is the remaining piece (see [Evaluation](#evaluation-precision-and-recall)).
 
 ---
 
@@ -129,14 +129,22 @@ Findings are mapped onto an attack **kill chain** — *Delivery → Execution �
 
 ## The web app
 
-A dark, focused interface built for one job: *should I install this?*
+Built to answer one question fast: *should I install this?*
 
-- **Home** — one search box (`npm` / `PyPI` toggle, autocomplete over popular packages) over a live "dependency constellation" that sweeps and flags look-alike packages.
-- **Scan** — a pipeline that lights up stage by stage with a streaming terminal log.
-- **Report** — verdict gauge, attack story, kill chain, findings with highlighted source lines, decoded payloads, sandbox timeline (processes, network attempts, captured requests, honeytoken hits, dropped files), provenance card, typosquat card, metadata, vulnerabilities, dependency graph and SBOM downloads.
-- **Project** — drag-and-drop a lockfile, get a ranked list of risky dependencies, coverage stats and a full SBOM.
-- **Diff** — side-by-side comparison of two versions.
-- **Evaluation** — precision / recall / F1, confusion matrices and PR curves from the latest benchmark.
+- **Home**: one search box (npm / PyPI toggle, autocomplete over popular packages, press <kbd>/</kbd> from anywhere) over a live "dependency constellation" whose scanner sweep flags lookalike packages. A looping terminal demo shows real catches, and there is a short FAQ.
+- **Live scan**: each stage of the pipeline lights up as it runs, streamed over Server-Sent Events, with a log console and tips while you wait.
+- **Report**:
+  - **Header:** a risk gauge (it pulses on malicious verdicts), a plain-English headline and "what to do" advice.
+  - **How the attack works:** a diagram that traces the attack step by step: *runs on install → reads your secrets → hides → sends them to this host*. It is stamped "confirmed in the sandbox" when planted secrets really left the sandbox.
+  - **Attack chain:** a strip showing how strongly each stage of an attack is present.
+  - **Findings:** filterable, with file, line, code snippet and evidence.
+  - **Sandbox timeline:** what the package did, step by step. Duplicate events are merged, Vigil's own installer steps are hidden, and captured HTTPS bodies are pretty-printed with stolen tokens highlighted.
+  - **Other tabs:** the provenance chain (source → build → artifact), decoded hidden payloads, a file list, the dependency tree, advisories, package info and lifecycle scripts.
+  - **Help and exports:** "?" tooltips explain every piece of jargon. Results export to CycloneDX, SPDX, SARIF, Markdown and JSON.
+- **Project**: drop or paste lockfiles (npm, yarn, pnpm, pip, Poetry, Pipenv, uv, pyproject). The page shows a verdict donut, unclaimed names, lookalikes, fresh releases and vulnerabilities, plus a filterable dependency table with one-click deep scans.
+- **Compare**: diff two releases. It shows the publisher and maintainer changes, the build signature before and after, install-hook changes, new findings, dependency changes and file-by-file patches.
+- **History** and **Accuracy** (the latest benchmark: precision/recall curve, confusion matrix, ablations, misses and false alarms).
+- **Themes**: Midnight, Ocean, Forest, Sunset, Light, Paper and High contrast, plus *System* (follows your OS). There is also an animations on/off switch, saved per browser. The UI is responsive down to phone width.
 
 ---
 
@@ -150,8 +158,8 @@ vigil scan pypi:requests==2.32.3 --dynamic
 # Audit a whole project, write an SBOM and a SARIF report, fail CI on suspicious packages
 vigil project package-lock.json --sbom sbom.cdx.json --sarif vigil.sarif --fail-on suspicious
 
-# Compare two releases
-vigil diff npm:ua-parser-js 0.7.28 0.7.29
+# Compare two releases (defaults: latest vs the release before it)
+vigil diff npm:event-stream --from 3.3.4 --to 3.3.5
 
 # Generate an SBOM only
 vigil sbom poetry.lock --format spdx -o sbom.spdx.json
@@ -160,18 +168,32 @@ vigil sbom poetry.lock --format spdx -o sbom.spdx.json
 vigil sandbox check
 vigil sandbox build
 
-# Run the web app
+# Measure precision and recall
+vigil eval --malicious eval/data/malicious --benign 150
+
+# Run the web app (set VIGIL_API_TOKEN before binding to anything but localhost)
 vigil serve --port 8000
 ```
 
-GitHub Action *(planned)*:
+Exit codes: `vigil scan` and `vigil project` exit `1` when the verdict reaches `--fail-on` (default `malicious`).
+
+### GitHub Action
 
 ```yaml
-- uses: Funkevi/vigil@v1
-  with:
-    lockfile: package-lock.json
-    fail-on: suspicious
+permissions:
+  contents: read
+  security-events: write      # for the SARIF upload
+steps:
+  - uses: actions/checkout@v4
+  - uses: Funkevi/vigil@main
+    with:
+      path: .                 # folder with your lockfiles
+      fail-on: suspicious     # malicious | suspicious | low
+      sarif: true             # findings appear under Security → Code scanning
+      deep: 10                # how many risky dependencies get a full analysis
 ```
+
+The job summary gets the Markdown report.
 
 ---
 
@@ -309,20 +331,32 @@ vigil sandbox check
 ## Deployment
 
 ```bash
-docker compose up -d
+cp .env.example .env          # set VIGIL_API_TOKEN (and VIGIL_INTERNAL_SCOPES)
+docker compose up -d          # http://localhost:8000
 ```
 
-The Compose file runs the web app and API and builds the sandbox image. Settings (environment variables):
+The image is a multi-stage build: the UI is compiled with `npm ci --ignore-scripts`, and the runtime is `python:3.12-slim` running as a non-root user under `tini`, with a health check. Compose runs it with a read-only root filesystem, all capabilities dropped, `no-new-privileges`, a 2 GB memory cap and a named volume for history and caches. The port is published on `127.0.0.1` unless you change `VIGIL_BIND`.
+
+**Sandbox detonation** needs Docker with gVisor on the host ([install runsc](https://gvisor.dev/docs/user_guide/install/), then `sudo runsc install && sudo systemctl restart docker`):
+
+```bash
+echo "DOCKER_GID=$(stat -L -c %g /var/run/docker.sock)" >> .env
+docker compose -f docker-compose.yml -f docker-compose.sandbox.yml up -d
+docker compose exec vigil vigil sandbox build      # once
+```
+
+This override mounts the host's Docker socket, which gives the container control of the host's Docker. Keep `VIGIL_API_TOKEN` set and the port private, or put Vigil behind an authenticating reverse proxy, ideally on a dedicated VM. The detonations themselves run as separate gVisor containers with no network, a read-only root, all capabilities dropped and CPU, memory and process limits.
 
 | Variable | Purpose |
 |---|---|
-| `VIGIL_API_TOKEN` | Require a bearer token for scan requests |
-| `VIGIL_SANDBOX` | `auto` (default), `gvisor`, `runc`, or `off` |
-| `VIGIL_INTERNAL_SCOPES` | Comma-separated internal scopes/prefixes for dependency-confusion checks |
-| `VIGIL_DATA_DIR` | Where history, cache and Sigstore trust data live |
+| `VIGIL_API_TOKEN` | Require `Authorization: Bearer <token>` (the web app asks for it once) |
+| `VIGIL_INTERNAL_SCOPES` | Comma-separated private scopes/prefixes for dependency-confusion checks, e.g. `@acme,acme-` |
+| `VIGIL_SANDBOX` | `auto` (default), `gvisor`, `runc` (weaker isolation) or `off` |
+| `VIGIL_DOCKER` | Docker command to use, e.g. `docker` or `wsl -d VigilLab -u root -- docker` |
+| `VIGIL_DATA_DIR` | History database, caches and Sigstore trust data (`/data` in the container) |
 | `VIGIL_MAX_ARTIFACT_MB` | Largest package Vigil will download |
-
-The API talks to Docker to start sandboxes. Giving a container access to the Docker socket is equivalent to root on that host, so run Vigil on a dedicated VM.
+| `VIGIL_MAX_PROJECT_DEPS` | Largest lockfile (in packages) a project scan accepts |
+| `VIGIL_CORS_ORIGINS` | Extra origins allowed to call the API from a browser |
 
 ---
 
@@ -330,18 +364,23 @@ The API talks to Docker to start sandboxes. Giving a container access to the Doc
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/api/scans` | Start a package scan |
-| `GET` | `/api/scans/{id}` | Result |
-| `GET` | `/api/scans/{id}/events` | Live progress (SSE) |
-| `GET` | `/api/scans/{id}/sbom?format=cyclonedx\|spdx` | SBOM |
-| `GET` | `/api/scans/{id}/report.{md,sarif,json}` | Reports |
-| `POST` | `/api/projects` | Upload a lockfile for a project audit |
-| `POST` | `/api/diff` | Compare two versions |
-| `GET` | `/api/scans` | History |
-| `GET` | `/api/system` | Sandbox and feature availability |
-| `GET` | `/api/eval` | Latest benchmark results |
+| `POST` | `/api/scan` | Scan a package: `{"ecosystem":"npm","name":"express","version":"4.18.2","dynamic":false}` → `{"job_id"}` |
+| `POST` | `/api/upload` | Scan an uploaded `.tgz` / `.whl` / sdist (multipart: `file`, `ecosystem`, `dynamic`) |
+| `POST` | `/api/project` | Scan lockfiles: `{"files":[{"name":"package-lock.json","text":"..."}],"deep":10}` |
+| `POST` | `/api/project/upload` | Same, multipart |
+| `POST` | `/api/diff` | Compare releases: `{"ecosystem":"npm","name":"event-stream","from_version":"3.3.4","to_version":"3.3.5"}` |
+| `GET` | `/api/jobs/{id}/events` | Live progress (Server-Sent Events) |
+| `GET` | `/api/jobs/{id}` | Progress snapshot |
+| `GET` | `/api/results/{id}` | Result JSON |
+| `GET` | `/api/results/{id}/export?format=` | `cyclonedx`, `spdx`, `sarif`, `md` or `json` |
+| `DELETE` | `/api/results/{id}` | Remove from history |
+| `GET` | `/api/history?q=&kind=` | Past scans |
+| `GET` | `/api/suggest?ecosystem=&q=` | Package-name autocomplete |
+| `GET` | `/api/system` | Version, sandbox status, stats |
+| `GET` | `/api/eval` | Latest benchmark |
+| `GET` | `/api/health` | Liveness |
 
-Interactive docs at `/docs`.
+Interactive OpenAPI docs are at `/api/docs`. When `VIGIL_API_TOKEN` is set, every endpoint except health, system and suggest needs the bearer token (`?token=` is accepted for SSE and downloads).
 
 ---
 
@@ -389,16 +428,19 @@ vigil/
 ## Roadmap
 
 - [x] Project design and documentation
-- [ ] Registry clients and safe unpacking
-- [ ] Static analysis (Python + JavaScript AST, taint, deobfuscation)
-- [ ] Typosquatting, dependency confusion, threat intel, reputation
-- [ ] Sigstore / SLSA provenance verification
-- [ ] gVisor sandbox with honeytokens and sinkhole
-- [ ] SBOM (CycloneDX, SPDX), project scan, version diff
-- [ ] REST API, CLI, SARIF
-- [ ] Web UI
-- [ ] Benchmark: precision and recall
-- [ ] Docker Compose deployment and GitHub Action
+- [x] Registry clients and safe unpacking
+- [x] Static analysis (Python + JavaScript AST, taint, deobfuscation)
+- [x] Typosquatting, dependency confusion, threat intel, reputation
+- [x] Sigstore / SLSA provenance verification
+- [x] gVisor sandbox with honeytokens and a TLS-intercepting sinkhole
+- [x] SBOM (CycloneDX 1.6, SPDX 2.3, both schema-validated), project scan, version diff
+- [x] REST API, CLI, SARIF
+- [x] Web UI with themes
+- [x] Evaluation harness (`vigil eval`)
+- [ ] Full benchmark run on the DataDog dataset, results published here
+- [x] Docker Compose deployment and GitHub Action
+- [ ] Private registry support (Artifactory, CodeArtifact, devpi)
+- [ ] Browser extension that shows the verdict on npmjs.com and pypi.org
 
 ---
 

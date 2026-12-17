@@ -312,6 +312,51 @@ def sandbox_build() -> None:
     raise typer.Exit(0 if ok else 1)
 
 
+@app.command("eval")
+def eval_cmd(malicious: Optional[Path] = typer.Option(None, help="Folder of password-protected malware sample zips "
+                                                                  "(<npm|pypi>/<name>/<version>/*.zip, password 'infected')"),
+             benign: int = typer.Option(100, help="How many top packages per ecosystem to use as the benign set"),
+             limit: Optional[int] = typer.Option(None, help="At most this many malicious samples per ecosystem"),
+             concurrency: int = typer.Option(4),
+             out_path: Path = typer.Option(Path("eval/results/latest.json"), "--out"),
+             cache: Path = typer.Option(Path("eval/results/cache.jsonl"), help="Per-package results; reruns resume from it"),
+             source: list[str] = typer.Option([], help="Describe where the samples came from (shown in the report)")) -> None:
+    """Measure precision and recall on known-malicious and popular benign packages."""
+    from .evaluation import run_eval
+    from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeElapsedColumn
+
+    with Progress(TextColumn("[bold]{task.description}"), BarColumn(), MofNCompleteColumn(), TimeElapsedColumn(),
+                  TextColumn("{task.fields[last]}"), console=con) as bar:
+        task = bar.add_task("Evaluating", total=None, last="")
+
+        def tick(done: int, total: int, s) -> None:
+            mark = "[red]err[/]" if s.error else f"{s.score:>3}"
+            bar.update(task, completed=done, total=total, last=f"{mark} {'MAL' if s.label else 'ok '} {s.ecosystem}:{s.name}"[:70])
+
+        res = asyncio.run(run_eval(malicious_dir=malicious, benign_per_eco=benign, malicious_per_eco=limit,
+                                   concurrency=concurrency, cache_path=cache, progress=tick,
+                                   sources_note=source or (["DataDog malicious-software-packages-dataset"] if malicious else [])
+                                   + [f"top {benign} packages per ecosystem (benign)"]))
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(res, indent=2), encoding="utf-8")
+    o = res["overall"]
+    t = Table(title=f"{res['config']} · threshold {res['threshold']}")
+    for c in ("", "precision", "recall", "F1", "TP", "FP", "FN", "TN"):
+        t.add_column(c, justify="right" if c else "left")
+    rows = [("overall", o)] + list(res["by_ecosystem"].items()) + list(res["by_split"].items())
+    for k, m in rows:
+        t.add_row(k, f"{m['precision']:.1%}", f"{m['recall']:.1%}", f"{m['f1']:.1%}", str(m["tp"]), str(m["fp"]), str(m["fn"]), str(m["tn"]))
+    out.print(t)
+    a = Table(title="Ablations")
+    for c in ("configuration", "precision", "recall", "F1"):
+        a.add_column(c)
+    for r in res["ablations"]:
+        a.add_row(r["name"], f"{r['precision']:.1%}", f"{r['recall']:.1%}", f"{r['f1']:.1%}")
+    out.print(a)
+    con.print(f"Saved {out_path} ({res['dataset']['malicious']} malicious, {res['dataset']['benign']} benign, "
+              f"{res['dataset']['errors']} errors)")
+
+
 @app.command()
 def version() -> None:
     """Print the version."""
