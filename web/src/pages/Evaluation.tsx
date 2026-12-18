@@ -14,6 +14,7 @@ interface EvalData {
   overall: M;
   by_ecosystem: Record<string, M>;
   by_split?: Record<string, M>;
+  by_category?: Record<string, M>;
   ablations: { name: string; description: string; precision: number; recall: number; f1: number }[];
   curve: { threshold: number; precision: number; recall: number }[];
   timing: { median_s: number; p95_s: number; total_s: number };
@@ -76,6 +77,14 @@ function EvalBody({ d }: { d: EvalData }) {
       <div className="card">
         <h2>By ecosystem{d.by_split ? " and split" : ""}</h2>
         <MetricTable rows={{ ...d.by_ecosystem, ...(d.by_split || {}) }} />
+        {d.by_category && Object.keys(d.by_category).length > 0 && (
+          <p className="small muted" style={{ marginBottom: 0 }}>
+            Caught by kind of attack:{" "}
+            {Object.entries(d.by_category).map(([k, m], i) => (
+              <span key={k}>{i ? " · " : ""}<b>{k === "compromised_lib" ? "hijacked releases of real libraries" : k === "malicious_intent" ? "packages built to be malware" : k}</b> {m.tp} of {m.tp + m.fn} ({pct(m.recall)})</span>
+            ))}
+          </p>
+        )}
       </div>
       {d.ablations.length > 0 && (
         <div className="card">

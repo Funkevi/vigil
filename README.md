@@ -169,7 +169,7 @@ vigil sandbox check
 vigil sandbox build
 
 # Measure precision and recall
-vigil eval --malicious eval/data/malicious --benign 150
+vigil eval --malicious eval/data/malicious --benign 150 --benign-skip 150   # samples: python -I eval/fetch_datadog.py
 
 # Run the web app (set VIGIL_API_TOKEN before binding to anything but localhost)
 vigil serve --port 8000
@@ -299,16 +299,39 @@ The `eval/` harness measures detection honestly:
 - **Ablations:** static only, static + name analysis, per ecosystem, and with/without threat-intel (threat-intel is reported separately because known samples are, by definition, already in the feeds).
 - **Output:** precision, recall, F1, confusion matrix and a precision–recall curve, written to `eval/results/` and shown in the web app.
 
-### Results so far (false alarms on legitimate packages)
+### Results (Vigil 0.1, December 2026)
 
-| Benign set | npm | PyPI | Overall |
+**Data:** 596 real malicious packages, a random sample from the DataDog dataset (300 per ecosystem; 4 empty
+archives excluded), and 299 legitimate packages ranked 151–300 by downloads, which were never used for tuning.
+Threshold: score 45 ("suspicious"). Static analysis, name checks and metadata only; the sandbox was not used.
+
+| | Catches malware (recall) | False alarms on legitimate packages | Precision in this test |
 |---|---|---|---|
-| **Held out**: popularity ranks 151–300, never used for tuning | 1 / 150 | 5 / 149 | **6 / 299 = 2.0%** |
-| Tuning set: top 150, after fixes made on its dev half (dev 0 / 149) | 0 / 150 | 4 / 149 | 4 / 299 = 1.3% |
+| **Overall** | **71.3%** (425 / 596) | **2.0%** (6 / 299) | 98.6% |
+| npm | 66.7% (200 / 300) | 0.7% (1 / 150) | 99.5% |
+| PyPI | 76.0% (225 / 296) | 3.4% (5 / 149) | 97.8% |
+| Packages built to be malware | 74.3% (414 / 557) | | |
+| Hijacked releases of real libraries | 28.2% (11 / 39) | | |
 
-The held-out row is the one to trust. Median scan time was 4.4 s (p95 30 s) for static analysis, name checks, metadata and provenance; the sandbox was not used. The false alarms are listed on the web app's Accuracy page and in `eval/results/latest.json`. Tuning-set results are kept in `eval/results/tuning-benign.json`.
+**What the numbers mean**
+* Precision depends on how much malware is in the mix: here there are two malicious packages for every clean
+  one, while in real installs clean packages vastly outnumber malware. The false-alarm rate is the number that
+  carries over.
+* Dev and test halves agree (recall 71.4% vs 71.2%), so the earlier precision fixes did not overfit.
+* Adding OSV malware reports raises recall to 95.6%. It is left out of the headline because these samples are
+  already public reports; for brand-new malware, code analysis is what counts.
+* Code analysis alone gives almost all of the result (71.1%). Typosquat and confusion checks add little here,
+  because most samples are not imitations of popular names.
+* Lowering the threshold trades false alarms for catches: at score 30, recall is 78.7% and precision 97.3%.
+* **Weak spot:** hijacked releases of real libraries (28%), where a few malicious lines hide in a large, normal
+  codebase. `vigil diff` against the previous release is the better tool for those; the benchmark scans each
+  package on its own.
+* Most misses still had findings (shell commands, network calls, install hooks, obfuscation) that were not
+  strong enough together; 29 had none at all, often near-empty placeholder packages.
 
-**Not measured yet:** recall on real malware (the DataDog dataset run).
+Full results: `eval/results/latest.json`, shown on the web app's Accuracy page. Reproduce with
+`python -I eval/fetch_datadog.py --per-eco 300` and then
+`vigil eval --malicious eval/data/malicious --benign 150 --benign-skip 150` (see [eval/README.md](eval/README.md)).
 
 ---
 

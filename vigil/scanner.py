@@ -151,6 +151,14 @@ def _guess_name_version(eco: str, vfs: archive.VFS, filename: str) -> tuple[str,
                 return str(pj.get("name") or filename), str(pj.get("version") or "0.0.0")
             except (ValueError, UnicodeDecodeError):
                 continue
+    else:
+        # wheel METADATA or sdist PKG-INFO, shallowest first
+        for p in sorted((p for p in vfs.files if p.rsplit("/", 1)[-1] in ("METADATA", "PKG-INFO")), key=lambda p: p.count("/")):
+            head = vfs.files[p][:4096].decode("utf-8", "replace")
+            n = re.search(r"^Name:\s*(\S+)", head, re.M)
+            v = re.search(r"^Version:\s*(\S+)", head, re.M)
+            if n:
+                return n.group(1), v.group(1) if v else "0.0.0"
     m = re.match(r"([A-Za-z0-9_.\-]+?)-(\d[\w.+!-]*?)(?:-py\d|\.tar|\.zip|\.whl|-cp|$)", filename)
     if m:
         return m.group(1), m.group(2)

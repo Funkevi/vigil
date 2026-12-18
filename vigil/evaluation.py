@@ -17,6 +17,7 @@ import asyncio
 import hashlib
 import io
 import json
+import re
 import statistics
 import tarfile
 import time
@@ -56,6 +57,7 @@ class Sample:
     findings: list[dict[str, Any]] = field(default_factory=list)
     seconds: float = 0.0
     error: str | None = None
+    category: str = ""  # malicious_intent | compromised_lib for dataset samples
 
     @property
     def key(self) -> str:
@@ -76,10 +78,16 @@ def _open_zip(path: Path):
     return zf
 
 
+class EmptySample(Exception):
+    """A dataset entry with nothing to analyse; excluded from the metrics rather than counted as a miss."""
+
+
 def read_sample(path: Path) -> tuple[str, bytes]:
     """Return (filename, archive bytes) for one sample zip, entirely in memory."""
     with _open_zip(path) as zf:
         names = [n for n in zf.namelist() if not n.endswith("/")]
+        if not names:
+            raise EmptySample("the dataset archive contains no files")
         arch = [n for n in names if n.lower().endswith(ARCHIVE_EXT)]
         if arch:
             n = max(arch, key=lambda x: zf.getinfo(x).file_size)
@@ -98,6 +106,8 @@ def read_sample(path: Path) -> tuple[str, bytes]:
 def _name_version(eco: str, path: Path, root: Path) -> tuple[str, str]:
     """Dataset layout is <eco>/<name>/<version>/<file>.zip (npm scopes add one level)."""
     parts = path.relative_to(root / eco).parts
+    if parts and parts[0] in ("malicious_intent", "compromised_lib"):  # current upstream layout
+        parts = parts[1:]
     if len(parts) >= 3:
         name = "/".join(parts[:-2])
         return name, parts[-2]
@@ -106,6 +116,17 @@ def _name_version(eco: str, path: Path, root: Path) -> tuple[str, str]:
 
 def discover_malicious(root: Path, per_eco: int | None) -> list[Sample]:
     out: list[Sample] = []
+    manifest = root / "manifest.json"
+    if manifest.is_file():  # written by eval/fetch_datadog.py: safe file names, real package names
+        counts: dict[str, int] = {}
+        for m in json.loads(manifest.read_text(encoding="utf-8")):
+            eco = m["ecosystem"]
+            if per_eco and counts.get(eco, 0) >= per_eco:
+                continue
+            counts[eco] = counts.get(eco, 0) + 1
+            out.append(Sample(eco, m["name"], m["version"], 1, split_of(eco, m["name"]), category=m.get("category", "")))
+            out[-1].findings = [{"_path": str(root / m["file"])}]
+        return out
     for eco in ("npm", "pypi"):
         base = root / eco
         if not base.is_dir():
@@ -145,6 +166,8 @@ async def _scan_one(s: Sample, sem: asyncio.Semaphore, timeout: float) -> Sample
             if s.label == 1:
                 path = Path(s.findings[0]["_path"])
                 fname, data = await asyncio.to_thread(read_sample, path)
+                if fname == f"{path.stem}.tar.gz":  # loose files we repacked: name the tarball after the real package
+                    fname = f"{re.sub(r'[^A-Za-z0-9_.-]+', '-', s.name)}-{s.version}.tar.gz"
                 res = await asyncio.wait_for(scan_upload(s.ecosystem, fname, data), timeout)
             else:
                 res = await asyncio.wait_for(scan_package(s.ecosystem, s.name, None, deps=False), timeout)
@@ -180,7 +203,10 @@ def metrics(rows: list[tuple[int, int]], threshold: int) -> dict[str, Any]:
 
 
 def summarize(samples: list[Sample], threshold: int, mode: str, sources_note: list[str]) -> dict[str, Any]:
-    ok = [s for s in samples if not (s.label == 0 and s.error)]  # a benign package we could not fetch says nothing
+    # a benign package we could not fetch, or an empty malware archive, says nothing about the detector
+    unusable = [s for s in samples if s.error and (s.label == 0 or s.error.startswith("EmptySample"))]
+    skip = {id(s) for s in unusable}
+    ok = [s for s in samples if id(s) not in skip]
     main_src = CONFIGS["main"][1]
     scored = [(s, rescore(s, main_src)) for s in ok]
     rows = [(s.label, sc) for s, sc in scored]
@@ -196,10 +222,13 @@ def summarize(samples: list[Sample], threshold: int, mode: str, sources_note: li
             "notes": "Headline numbers exclude OSV threat intel, because the malicious samples come from public malware "
                      "reports and an OSV lookup would simply recognise them. Samples were analysed in memory and never executed.",
             "errors": sum(1 for s in samples if s.error),
+            "excluded": [{"ecosystem": s.ecosystem, "name": s.name, "label": s.label, "reason": s.error} for s in unusable],
         },
         "overall": metrics(rows, threshold),
         "by_ecosystem": {e: metrics([(s.label, sc) for s, sc in scored if s.ecosystem == e], threshold) for e in ("npm", "pypi")},
         "by_split": {sp: metrics([(s.label, sc) for s, sc in scored if s.split == sp], threshold) for sp in ("dev", "test")},
+        "by_category": {c: metrics([(s.label, sc) for s, sc in scored if s.category == c], threshold)
+                        for c in sorted({s.category for s in ok if s.category})},
         "ablations": [],
         "curve": [],
         "timing": {},
@@ -228,7 +257,7 @@ def summarize(samples: list[Sample], threshold: int, mode: str, sources_note: li
             out["false_positives"].append({"ecosystem": s.ecosystem, "name": s.name, "version": s.version, "score": sc, "top_rule": top_rule(s)})
     for s, sc in sorted(scored, key=lambda x: x[1]):
         if s.label == 1 and sc < threshold:
-            out["false_negatives"].append({"ecosystem": s.ecosystem, "name": s.name, "version": s.version, "score": sc,
+            out["false_negatives"].append({"ecosystem": s.ecosystem, "name": s.name, "version": s.version, "score": sc, "category": s.category,
                                            "top_rule": top_rule(s) or (s.error and "error")})
     out["false_negatives"] = out["false_negatives"][:200]
     return out
@@ -258,6 +287,7 @@ async def run_eval(*, malicious_dir: Path | None, benign_per_eco: int, malicious
         if k in cache and not cache[k].get("error"):
             d = cache[k]
             s.version, s.score, s.findings, s.seconds, s.error = d["version"], d["score"], d["findings"], d["seconds"], d.get("error")
+            s.category = d.get("category", s.category)
             done.append(s)
         else:
             todo.append(s)

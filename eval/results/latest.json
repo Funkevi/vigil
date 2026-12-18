@@ -1,256 +1,313 @@
 {
-  "generated_at": "2026-12-17T19:05:20.522493+00:00",
+  "generated_at": "2026-12-18T07:22:38.264482+00:00",
   "version": "0.1.0",
   "mode": "static analysis + names + metadata (no sandbox)",
   "threshold": 45,
   "config": "Vigil without threat intel (headline)",
   "dataset": {
-    "malicious": 0,
+    "malicious": 596,
     "benign": 299,
     "sources": [
+      "DataDog malicious-software-packages-dataset",
       "popularity ranks 151-300 of the most-downloaded packages per ecosystem (benign)"
     ],
     "split": "50/50 dev/test by package name",
     "notes": "Headline numbers exclude OSV threat intel, because the malicious samples come from public malware reports and an OSV lookup would simply recognise them. Samples were analysed in memory and never executed.",
-    "errors": 1
+    "errors": 5,
+    "excluded": [
+      {
+        "ecosystem": "pypi",
+        "name": "bolym",
+        "label": 1,
+        "reason": "EmptySample: the dataset archive contains no files"
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "figlets",
+        "label": 1,
+        "reason": "EmptySample: the dataset archive contains no files"
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "pymupdf",
+        "label": 0,
+        "reason": "RegistryError: Artifact is 84 MB, over the 80 MB limit"
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "webtraste",
+        "label": 1,
+        "reason": "EmptySample: the dataset archive contains no files"
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "ailzynitro",
+        "label": 1,
+        "reason": "EmptySample: the dataset archive contains no files"
+      }
+    ]
   },
   "overall": {
-    "precision": 0.0,
-    "recall": 0.0,
-    "f1": 0.0,
-    "accuracy": 0.9799,
-    "tp": 0,
+    "precision": 0.9861,
+    "recall": 0.7131,
+    "f1": 0.8277,
+    "accuracy": 0.8022,
+    "tp": 425,
     "fp": 6,
     "tn": 293,
-    "fn": 0,
-    "n": 299
+    "fn": 171,
+    "n": 895
   },
   "by_ecosystem": {
     "npm": {
-      "precision": 0.0,
-      "recall": 0.0,
-      "f1": 0.0,
-      "accuracy": 0.9933,
-      "tp": 0,
+      "precision": 0.995,
+      "recall": 0.6667,
+      "f1": 0.7984,
+      "accuracy": 0.7756,
+      "tp": 200,
       "fp": 1,
       "tn": 149,
-      "fn": 0,
-      "n": 150
+      "fn": 100,
+      "n": 450
     },
     "pypi": {
-      "precision": 0.0,
-      "recall": 0.0,
-      "f1": 0.0,
-      "accuracy": 0.9664,
-      "tp": 0,
+      "precision": 0.9783,
+      "recall": 0.7601,
+      "f1": 0.8555,
+      "accuracy": 0.8292,
+      "tp": 225,
       "fp": 5,
       "tn": 144,
-      "fn": 0,
-      "n": 149
+      "fn": 71,
+      "n": 445
     }
   },
   "by_split": {
     "dev": {
-      "precision": 0.0,
-      "recall": 0.0,
-      "f1": 0.0,
-      "accuracy": 0.9759,
-      "tp": 0,
+      "precision": 0.981,
+      "recall": 0.7138,
+      "f1": 0.8263,
+      "accuracy": 0.8092,
+      "tp": 207,
       "fp": 4,
       "tn": 162,
-      "fn": 0,
-      "n": 166
+      "fn": 83,
+      "n": 456
     },
     "test": {
-      "precision": 0.0,
-      "recall": 0.0,
-      "f1": 0.0,
-      "accuracy": 0.985,
-      "tp": 0,
+      "precision": 0.9909,
+      "recall": 0.7124,
+      "f1": 0.8289,
+      "accuracy": 0.795,
+      "tp": 218,
       "fp": 2,
       "tn": 131,
-      "fn": 0,
-      "n": 133
+      "fn": 88,
+      "n": 439
+    }
+  },
+  "by_category": {
+    "compromised_lib": {
+      "precision": 1.0,
+      "recall": 0.2821,
+      "f1": 0.44,
+      "accuracy": 0.2821,
+      "tp": 11,
+      "fp": 0,
+      "tn": 0,
+      "fn": 28,
+      "n": 39
+    },
+    "malicious_intent": {
+      "precision": 1.0,
+      "recall": 0.7433,
+      "f1": 0.8527,
+      "accuracy": 0.7433,
+      "tp": 414,
+      "fp": 0,
+      "tn": 0,
+      "fn": 143,
+      "n": 557
     }
   },
   "ablations": [
     {
       "name": "Vigil without threat intel (headline)",
       "description": "the configuration reported above",
-      "precision": 0.0,
-      "recall": 0.0,
-      "f1": 0.0,
-      "accuracy": 0.9799,
-      "tp": 0,
+      "precision": 0.9861,
+      "recall": 0.7131,
+      "f1": 0.8277,
+      "accuracy": 0.8022,
+      "tp": 425,
       "fp": 6,
       "tn": 293,
-      "fn": 0,
-      "n": 299
+      "fn": 171,
+      "n": 895
     },
     {
       "name": "Everything, including OSV malware reports",
       "description": "sources: dynamic, intel, name, provenance, reputation, static",
-      "precision": 0.0,
-      "recall": 0.0,
-      "f1": 0.0,
-      "accuracy": 0.9799,
-      "tp": 0,
+      "precision": 0.9896,
+      "recall": 0.9564,
+      "f1": 0.9727,
+      "accuracy": 0.9642,
+      "tp": 570,
       "fp": 6,
       "tn": 293,
-      "fn": 0,
-      "n": 299
+      "fn": 26,
+      "n": 895
     },
     {
       "name": "Code analysis only",
       "description": "sources: static",
-      "precision": 0.0,
-      "recall": 0.0,
-      "f1": 0.0,
-      "accuracy": 0.9799,
-      "tp": 0,
+      "precision": 0.986,
+      "recall": 0.7114,
+      "f1": 0.8265,
+      "accuracy": 0.8011,
+      "tp": 424,
       "fp": 6,
       "tn": 293,
-      "fn": 0,
-      "n": 299
+      "fn": 172,
+      "n": 895
     },
     {
       "name": "Without code analysis (names, metadata, provenance)",
       "description": "sources: name, provenance, reputation",
-      "precision": 0.0,
-      "recall": 0.0,
-      "f1": 0.0,
-      "accuracy": 1.0,
-      "tp": 0,
+      "precision": 1.0,
+      "recall": 0.0067,
+      "f1": 0.0133,
+      "accuracy": 0.3385,
+      "tp": 4,
       "fp": 0,
       "tn": 299,
-      "fn": 0,
-      "n": 299
+      "fn": 592,
+      "n": 895
     },
     {
       "name": "Without typosquat / confusion checks",
       "description": "sources: dynamic, provenance, reputation, static",
-      "precision": 0.0,
-      "recall": 0.0,
-      "f1": 0.0,
-      "accuracy": 0.9799,
-      "tp": 0,
+      "precision": 0.986,
+      "recall": 0.7114,
+      "f1": 0.8265,
+      "accuracy": 0.8011,
+      "tp": 424,
       "fp": 6,
       "tn": 293,
-      "fn": 0,
-      "n": 299
+      "fn": 172,
+      "n": 895
     }
   ],
   "curve": [
     {
       "threshold": 0,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 0.6659,
+      "recall": 1.0
     },
     {
       "threshold": 5,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 0.8962,
+      "recall": 0.9128
     },
     {
       "threshold": 10,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 0.9157,
+      "recall": 0.8926
     },
     {
       "threshold": 15,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 0.9546,
+      "recall": 0.8473
     },
     {
       "threshold": 20,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 0.9646,
+      "recall": 0.8221
     },
     {
       "threshold": 25,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 0.9714,
+      "recall": 0.797
     },
     {
       "threshold": 30,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 0.973,
+      "recall": 0.7869
     },
     {
       "threshold": 35,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 0.9784,
+      "recall": 0.7617
     },
     {
       "threshold": 40,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 0.9826,
+      "recall": 0.7567
     },
     {
       "threshold": 45,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 0.9861,
+      "recall": 0.7131
     },
     {
       "threshold": 50,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 0.9874,
+      "recall": 0.656
     },
     {
       "threshold": 55,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 0.9873,
+      "recall": 0.651
     },
     {
       "threshold": 60,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 0.9894,
+      "recall": 0.6275
     },
     {
       "threshold": 65,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 0.9892,
+      "recall": 0.6141
     },
     {
       "threshold": 70,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 0.9917,
+      "recall": 0.6007
     },
     {
       "threshold": 75,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 0.9944,
+      "recall": 0.5956
     },
     {
       "threshold": 80,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 0.9943,
+      "recall": 0.5889
     },
     {
       "threshold": 85,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 1.0,
+      "recall": 0.5537
     },
     {
       "threshold": 90,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 1.0,
+      "recall": 0.5134
     },
     {
       "threshold": 95,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 1.0,
+      "recall": 0.3037
     },
     {
       "threshold": 100,
-      "precision": 0.0,
-      "recall": 0.0
+      "precision": 1.0,
+      "recall": 0.0386
     }
   ],
   "timing": {
-    "median_s": 4.42,
-    "p95_s": 29.91,
-    "total_s": 2969.9
+    "median_s": 3.25,
+    "p95_s": 29.16,
+    "total_s": 7566.1
   },
   "false_positives": [
     {
@@ -296,5 +353,1374 @@
       "top_rule": "NET-DOWNLOAD-EXEC"
     }
   ],
-  "false_negatives": []
+  "false_negatives": [
+    {
+      "ecosystem": "npm",
+      "name": "@builderius@ai-builder",
+      "version": "1.0.0",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "appcenterclient",
+      "version": "7.7.7",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "pxz",
+      "version": "1.1.1",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "wp-log",
+      "version": "1.0.0",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "react-server-dom-unbundled",
+      "version": "1.0.0",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "epic-messages-common",
+      "version": "1.0.0",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@hd-team@app-dnpkg-beta",
+      "version": "1.0.20260812171000",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "chai-as-chain",
+      "version": "1.2.2",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "jsii-1.x",
+      "version": "3.0.0",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "chai-extra-utils",
+      "version": "1.3.2",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "international_fly_z3n",
+      "version": "2.1.2",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "license-utils-kit",
+      "version": "0.1a0",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "minter-typescript",
+      "version": "1.0.0",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "epic-ue-components",
+      "version": "1.0.0",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "appalling_cardinal_z3n",
+      "version": "4.1.1",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "jira-agile",
+      "version": "1.0.0",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@mastra@e2b",
+      "version": "0.3.4",
+      "score": 0,
+      "category": "compromised_lib",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "chai-smart-assert",
+      "version": "1.1.5",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "ppkt2synergy",
+      "version": "0.1.1",
+      "score": 0,
+      "category": "compromised_lib",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "juphelp",
+      "version": "0.1.0",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@mastra@node-speaker",
+      "version": "0.1.1",
+      "score": 0,
+      "category": "compromised_lib",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "square-crypto-utils-internal",
+      "version": "1.0.0",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "reverseshell",
+      "version": "0.0.2",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "env-loader-cli",
+      "version": "0.1.0",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "num2words",
+      "version": "0.5.15",
+      "score": 0,
+      "category": "compromised_lib",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "bytedance-chat",
+      "version": "0.1.1",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "dell-restore-system",
+      "version": "99.99.99",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "restasv3",
+      "version": "99.99.1",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "ixosrestinterface",
+      "version": "99.99.1",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "elementary-data",
+      "version": "0.23.3",
+      "score": 0,
+      "category": "compromised_lib",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "codat-snippets",
+      "version": "1.1.0",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@42ailab@42plugin-darwin-x64",
+      "version": "0.2.16",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "BIN-EXECUTABLE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "chai-as-buffer",
+      "version": "1.4.3",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@mastra@dynamodb",
+      "version": "1.0.9",
+      "score": 0,
+      "category": "compromised_lib",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "krdfonts",
+      "version": "1.1.0",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "lentengjoko-tool",
+      "version": "1.1.4",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "chai-promised-chain",
+      "version": "2.4.2",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "zesty_prawn_z3n",
+      "version": "2.2.4",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "chai-promised-await",
+      "version": "3.3.5",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "reverse-shell",
+      "version": "0.1",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "kmf-cookiecatcher",
+      "version": "0.0.1",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "tailwind-scrollbar-plugin",
+      "version": "2.3.1",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "ringcentral-web-phone-v2",
+      "version": "1.0.0",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "doubtful_lynx_requirement",
+      "version": "3.4.3",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "trendwatch",
+      "version": "11.1.1",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "azure-arm-parameterflattening",
+      "version": "5.1.1",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "npm",
+      "name": "argoncrypt",
+      "version": "1.2.1",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "keystackutilities",
+      "version": "99.99.1",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@mastra@acp",
+      "version": "0.2.2",
+      "score": 0,
+      "category": "compromised_lib",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "epic-ue-newsletter",
+      "version": "1.0.0",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": null
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "data-pipeline-check",
+      "version": "0.1.0",
+      "score": 0,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "redirect-qbzqro",
+      "version": "1.0.0",
+      "score": 4,
+      "category": "malicious_intent",
+      "top_rule": "REP-EMPTY"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "bird-clean-sky-request",
+      "version": "0.0.0",
+      "score": 5,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "ghostty-cli",
+      "version": "0.0.0-dev-202603281254",
+      "score": 6,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-NPM"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "zoddle",
+      "version": "4.4.2",
+      "score": 6,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-NPM"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "daun124wdsa8",
+      "version": "23.6.1",
+      "score": 6,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-NPM"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@pmm-ux@asset-uploader",
+      "version": "0.0.1",
+      "score": 6,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-NPM"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "agora-node-rtm",
+      "version": "7.7.7",
+      "score": 6,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-NPM"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "lamborghini",
+      "version": "0.0.0-dev-202603280606",
+      "score": 6,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-NPM"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "eslint-config-genesys-spark-components",
+      "version": "7.7.7",
+      "score": 6,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-NPM"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "an-video-viewability",
+      "version": "1.0.0",
+      "score": 8,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-NPM"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "genesis-drop-actions",
+      "version": "1.0.0",
+      "score": 8,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-NPM"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "node-mongodb-logger",
+      "version": "3.8.2",
+      "score": 9,
+      "category": "malicious_intent",
+      "top_rule": "COLLECT-RECON"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "react-alerts-template-basic",
+      "version": "3.3.4",
+      "score": 9,
+      "category": "malicious_intent",
+      "top_rule": "COLLECT-RECON"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "meteor-react-component",
+      "version": "1.0.0",
+      "score": 10,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-NPM"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "apache-httpclient4",
+      "version": "1.0.0",
+      "score": 10,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-NPM"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "kidding",
+      "version": "1.0.0",
+      "score": 10,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-NPM"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "apache-httpclient10",
+      "version": "1.0.0",
+      "score": 10,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-NPM"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "react-mandes",
+      "version": "1.1.4",
+      "score": 10,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-NPM"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "pypackscraper",
+      "version": "1.0.4",
+      "score": 10,
+      "category": "malicious_intent",
+      "top_rule": "PAYLOAD-DECODED"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "jasmine-marbers",
+      "version": "1.0.0",
+      "score": 10,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-NPM"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@mastra@express",
+      "version": "1.3.31",
+      "score": 12,
+      "category": "compromised_lib",
+      "top_rule": "NAME-COMBOSQUAT"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "telnyx",
+      "version": "4.87.1",
+      "score": 12,
+      "category": "compromised_lib",
+      "top_rule": "PAYLOAD-DECODED"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "osxen",
+      "version": "1.0",
+      "score": 13,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "proxycpz",
+      "version": "1.0",
+      "score": 13,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "pycapmonsterfree",
+      "version": "1.0",
+      "score": 13,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "syntax-init",
+      "version": "1.0",
+      "score": 13,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "useragentclient",
+      "version": "1.0",
+      "score": 13,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "xboxsolver",
+      "version": "1.0",
+      "score": 13,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "fluiddaddy",
+      "version": "1.0",
+      "score": 13,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "xboxredeemer",
+      "version": "1.0",
+      "score": 13,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "zproxy2",
+      "version": "1.0",
+      "score": 13,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "capmonster-task",
+      "version": "1.0",
+      "score": 13,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "urlllib",
+      "version": "0.1",
+      "score": 13,
+      "category": "malicious_intent",
+      "top_rule": "OBF-MINIFIED-HOOK"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "microsoft-helper",
+      "version": "1.0",
+      "score": 13,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@thangved@callback-window",
+      "version": "1.1.4",
+      "score": 13,
+      "category": "compromised_lib",
+      "top_rule": "NET-IOC"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "colorstyle",
+      "version": "1.0",
+      "score": 13,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "xboxkeyauth",
+      "version": "1.0",
+      "score": 13,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "socksproxies",
+      "version": "1.0",
+      "score": 13,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "definitely-not-requests",
+      "version": "2.28.2",
+      "score": 14,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@doaction@systeminformation",
+      "version": "99.99.99",
+      "score": 14,
+      "category": "malicious_intent",
+      "top_rule": "NAME-COMBOSQUAT"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "pyvantq",
+      "version": "0.0.1",
+      "score": 16,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "uidesign",
+      "version": "0.0.1",
+      "score": 16,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "lowui",
+      "version": "0.0.1",
+      "score": 16,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "pykane",
+      "version": "0.0.1",
+      "score": 16,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "websend",
+      "version": "0.0.1",
+      "score": 16,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "pysolara",
+      "version": "0.0.1",
+      "score": 16,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "pyadd",
+      "version": "0.1.0",
+      "score": 16,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "pyloy",
+      "version": "0.0.1",
+      "score": 16,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "no-barrel-files",
+      "version": "7.9.0",
+      "score": 17,
+      "category": "malicious_intent",
+      "top_rule": "DEP-REMOTE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "badgekit-api-client",
+      "version": "9.9.0",
+      "score": 17,
+      "category": "malicious_intent",
+      "top_rule": "DEP-REMOTE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@amazon-bedrock-agents-healthcare-lifesciences@docs",
+      "version": "0.0.1",
+      "score": 17,
+      "category": "malicious_intent",
+      "top_rule": "DEP-REMOTE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "xo-tracking",
+      "version": "88.8.9",
+      "score": 17,
+      "category": "malicious_intent",
+      "top_rule": "DEP-REMOTE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "dataworkspace",
+      "version": "1.0.0",
+      "score": 17,
+      "category": "malicious_intent",
+      "top_rule": "DEP-REMOTE"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "lightsequ",
+      "version": "98.7",
+      "score": 17,
+      "category": "malicious_intent",
+      "top_rule": "NET-IOC"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "aslmutetion",
+      "version": "98.7",
+      "score": 17,
+      "category": "malicious_intent",
+      "top_rule": "NET-IOC"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "rtpoc1",
+      "version": "0.2",
+      "score": 20,
+      "category": "malicious_intent",
+      "top_rule": "NET-IOC"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "archetypal-ai",
+      "version": "1.0.0",
+      "score": 20,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "groq-mcp",
+      "version": "9.9.9",
+      "score": 20,
+      "category": "malicious_intent",
+      "top_rule": "NET-IOC"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "ruamel-poc",
+      "version": "1.17.16",
+      "score": 20,
+      "category": "malicious_intent",
+      "top_rule": "NET-IOC"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "testinglmao123",
+      "version": "0.69",
+      "score": 20,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "u8ymp15aglfp7y",
+      "version": "0.0.1",
+      "score": 21,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "hosts-reader-ctf-demo-xyz",
+      "version": "1.0.0",
+      "score": 22,
+      "category": "malicious_intent",
+      "top_rule": "DEP-REMOTE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@oracle-cx-commerce@commerce-utils",
+      "version": "5.1.0",
+      "score": 22,
+      "category": "malicious_intent",
+      "top_rule": "DEP-REMOTE"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "j5gnpfweguiwerbngpiutbgn0iutb0pfwfef",
+      "version": "0.0.1",
+      "score": 23,
+      "category": "malicious_intent",
+      "top_rule": "NET-IOC"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "cicd-ppe-redteam-test01",
+      "version": "1.0.0",
+      "score": 23,
+      "category": "malicious_intent",
+      "top_rule": "NET-IOC"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "suyo",
+      "version": "1.0.0",
+      "score": 23,
+      "category": "malicious_intent",
+      "top_rule": "NET-IOC"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "dify-api",
+      "version": "2.0.0",
+      "score": 23,
+      "category": "malicious_intent",
+      "top_rule": "NET-IOC"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "dpdcyconfusion",
+      "version": "0.1",
+      "score": 23,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "much-needed-py-package",
+      "version": "0.1",
+      "score": 23,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@dropbox-photo-viewer@electron-app",
+      "version": "339.52.1",
+      "score": 24,
+      "category": "malicious_intent",
+      "top_rule": "PAYLOAD-DECODED"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "zalfausi8",
+      "version": "23.6.1",
+      "score": 25,
+      "category": "malicious_intent",
+      "top_rule": "OBF-JS-OBFUSCATOR"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "react-device-plugin",
+      "version": "1.0.1",
+      "score": 26,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "npm-website-example",
+      "version": "9.9.9",
+      "score": 27,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "x-session-parser",
+      "version": "1.0.0",
+      "score": 28,
+      "category": "malicious_intent",
+      "top_rule": "OBF-JS-OBFUSCATOR"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "kazer12",
+      "version": "1",
+      "score": 28,
+      "category": "malicious_intent",
+      "top_rule": "PAYLOAD-DECODED"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@saif777@codemirror5",
+      "version": "7.66.1",
+      "score": 29,
+      "category": "malicious_intent",
+      "top_rule": "OBF-MINIFIED-HOOK"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "pycolorlib3",
+      "version": "0.0.5",
+      "score": 30,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "databaseroboat",
+      "version": "0.0.1",
+      "score": 30,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "databasetrace",
+      "version": "0.0.5",
+      "score": 30,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "odistube",
+      "version": "5.0.5",
+      "score": 31,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "gasmanez",
+      "version": "1.0.0",
+      "score": 32,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "mecit3",
+      "version": "1.0.0",
+      "score": 32,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "some-random-package-33",
+      "version": "2.3.100",
+      "score": 32,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "gannache",
+      "version": "5.2.3",
+      "score": 32,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "virus-muerto",
+      "version": "1.0.0",
+      "score": 32,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "solaraund",
+      "version": "0.1",
+      "score": 33,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "pymatcha",
+      "version": "0.1",
+      "score": 33,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "pyaacv",
+      "version": "0.1",
+      "score": 33,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "larpexodus",
+      "version": "0.1",
+      "score": 33,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "symphony-cryptolib",
+      "version": "99.9.0",
+      "score": 34,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "json-spacer",
+      "version": "7.4.14",
+      "score": 34,
+      "category": "malicious_intent",
+      "top_rule": "NET-CALL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@emilgroup@tenant-sdk",
+      "version": "1.34.1",
+      "score": 35,
+      "category": "compromised_lib",
+      "top_rule": "COLLECT-RECON"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "cors-init",
+      "version": "1.0.0",
+      "score": 38,
+      "category": "malicious_intent",
+      "top_rule": "OBF-EXEC-DECODED"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "react-router-dom.js",
+      "version": "1.0.0",
+      "score": 39,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@clausehq@flows-step-mqtt",
+      "version": "0.1.14",
+      "score": 40,
+      "category": "compromised_lib",
+      "top_rule": "OBF-JS-OBFUSCATOR"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "pyclack",
+      "version": "1.0.0",
+      "score": 40,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "sphinx-rtd-theme-cilium",
+      "version": "99.9.9",
+      "score": 40,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "react-native-retriable-fetch",
+      "version": "2.0.2",
+      "score": 40,
+      "category": "compromised_lib",
+      "top_rule": "OBF-JS-OBFUSCATOR"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "korea-administrative-area-geo-json-util",
+      "version": "1.0.7",
+      "score": 40,
+      "category": "compromised_lib",
+      "top_rule": "OBF-JS-OBFUSCATOR"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@uipath@integrationservice-tool",
+      "version": "1.0.2",
+      "score": 40,
+      "category": "compromised_lib",
+      "top_rule": "OBF-JS-OBFUSCATOR"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@zapier@mcp-integration",
+      "version": "3.0.1",
+      "score": 40,
+      "category": "compromised_lib",
+      "top_rule": "OBF-JS-OBFUSCATOR"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@asyncapi@bundler",
+      "version": "0.6.6",
+      "score": 40,
+      "category": "compromised_lib",
+      "top_rule": "OBF-JS-OBFUSCATOR"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "viam",
+      "version": "2.4.3",
+      "score": 40,
+      "category": "malicious_intent",
+      "top_rule": "NAME-TYPOSQUAT"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "reallydonothing",
+      "version": "0.1",
+      "score": 40,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@ensdomains@hardhat-toolbox-viem-extended",
+      "version": "0.0.6",
+      "score": 40,
+      "category": "compromised_lib",
+      "top_rule": "OBF-JS-OBFUSCATOR"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@voiceflow@common",
+      "version": "8.9.1",
+      "score": 40,
+      "category": "compromised_lib",
+      "top_rule": "OBF-JS-OBFUSCATOR"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "shinhan-limit-scrap",
+      "version": "1.0.3",
+      "score": 40,
+      "category": "compromised_lib",
+      "top_rule": "NET-IOC"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@asyncapi@keeper",
+      "version": "0.0.3",
+      "score": 40,
+      "category": "compromised_lib",
+      "top_rule": "OBF-JS-OBFUSCATOR"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "pycalculate",
+      "version": "1.0.0",
+      "score": 40,
+      "category": "malicious_intent",
+      "top_rule": "PAYLOAD-DECODED"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@accordproject@concerto-metamodel",
+      "version": "3.12.5",
+      "score": 40,
+      "category": "compromised_lib",
+      "top_rule": "OBF-JS-OBFUSCATOR"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "automation_model",
+      "version": "1.0.491",
+      "score": 40,
+      "category": "compromised_lib",
+      "top_rule": "OBF-JS-OBFUSCATOR"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@pradhumngautam@common-app",
+      "version": "1.0.2",
+      "score": 40,
+      "category": "compromised_lib",
+      "top_rule": "OBF-JS-OBFUSCATOR"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@posthog@rrweb",
+      "version": "0.0.31",
+      "score": 40,
+      "category": "compromised_lib",
+      "top_rule": "OBF-JS-OBFUSCATOR"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "ip-checker-bg",
+      "version": "1.0.0",
+      "score": 40,
+      "category": "malicious_intent",
+      "top_rule": "EXEC-SHELL"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "pywhool",
+      "version": "1.0.0",
+      "score": 40,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "elf-stats-velvet-ledger-928",
+      "version": "2.0.0",
+      "score": 40,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-INLINE"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "pywolle",
+      "version": "1.0.0",
+      "score": 40,
+      "category": "malicious_intent",
+      "top_rule": "HOOK-SETUP-CMDCLASS"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@zapier@browserslist-config-zapier",
+      "version": "1.0.4",
+      "score": 40,
+      "category": "compromised_lib",
+      "top_rule": "OBF-JS-OBFUSCATOR"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@actbase@react-daum-postcode",
+      "version": "1.0.5",
+      "score": 40,
+      "category": "compromised_lib",
+      "top_rule": "OBF-JS-OBFUSCATOR"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "url-encode-decode",
+      "version": "1.0.1",
+      "score": 40,
+      "category": "compromised_lib",
+      "top_rule": "OBF-JS-OBFUSCATOR"
+    }
+  ]
 }
