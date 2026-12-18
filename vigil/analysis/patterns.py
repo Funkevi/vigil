@@ -42,6 +42,10 @@ IOC_DOMAINS: dict[str, str] = {
     "bashupload.com": "file drop", "temp.sh": "file drop", "catbox.moe": "file drop", "0x0.st": "file drop",
     "filebin.net": "file drop", "tmpfiles.org": "file drop", "store1.gofile.io": "file drop",
     "cdn.discordapp.com/attachments": "Discord CDN payload",
+    # free JSON / paste stores used as dead drops for second-stage code and C2 addresses
+    "api.npoint.io": "JSON dead drop", "jsonkeeper.com": "JSON dead drop", "api.jsonbin.io": "JSON dead drop",
+    "jsonblob.com/api": "JSON dead drop", "extendsclass.com/api/json-storage": "JSON dead drop",
+    "pastes.io/raw": "paste site", "paste.c-net.org": "paste site", "rlim.com": "paste site",
     # dynamic DNS
     "duckdns.org": "dynamic DNS", "ddns.net": "dynamic DNS", "hopto.org": "dynamic DNS", "zapto.org": "dynamic DNS",
     "no-ip.org": "dynamic DNS", "no-ip.com": "dynamic DNS", "dynu.net": "dynamic DNS", "freedns.afraid.org": "dynamic DNS",
@@ -189,8 +193,22 @@ def string_indicators(s: str) -> list[tuple[str, str]]:
                 continue
         m = rx.search(s)
         if m:
+            if rule == "COLLECT-BROWSER" and _browser_noise(s):
+                continue
             out.append((rule, m.group(0)[:120]))
     return out
+
+
+_BROWSER_DATA = re.compile(r"User Data|Login Data|Cookies|Local State|Web Data|leveldb|key4\.db|logins\.json", re.I)
+
+
+def _browser_noise(s: str) -> bool:
+    """Browser names that are not browser *data*: the path to a browser program (to open a link in it) or a bare
+    module name in a lookup table ("win32crypt": "types-pywin32")."""
+    t = s.strip()
+    if re.fullmatch(r"win32crypt\w*", t):
+        return True
+    return bool(re.search(r"\.exe\b|[/\\]Application[/\\]|\.app[/\\]Contents", t)) and not _BROWSER_DATA.search(t)
 
 
 # --------------------------------------------------------------------------------------------
@@ -225,6 +243,30 @@ def _decompress(b: bytes) -> tuple[bytes, str] | None:
         except Exception:
             continue
     return None
+
+
+_B64_SHORT = re.compile(r"^[A-Za-z0-9+/_-]{16,400}={0,2}$")
+
+
+def hidden_url(s: str) -> str | None:
+    """A base64/hex string literal that decodes to a URL: endpoints are hidden like this to dodge review."""
+    t = s.strip()
+    raw = None
+    if _B64_SHORT.match(t) and not t.isalpha():
+        try:
+            raw = base64.b64decode(t + "=" * (-len(t) % 4), altchars=b"-_" if ("-" in t or "_" in t) else None)
+        except (binascii.Error, ValueError):
+            raw = None
+    elif len(t) >= 24 and re.fullmatch(r"(?:[0-9a-fA-F]{2})+", t):
+        raw = binascii.unhexlify(t)
+    if not raw:
+        return None
+    try:
+        txt = raw.decode("ascii")
+    except UnicodeDecodeError:
+        return None
+    m = re.match(r"^(?:https?|wss?|ftp)://[\w.-]+(?::\d+)?(?:/\S*)?$", txt.strip())
+    return m.group(0)[:200] if m else None
 
 
 def try_decode(s: str, *, min_len: int = 40) -> tuple[bytes, str] | None:
@@ -331,7 +373,12 @@ NET_TOOLS_RE = re.compile(r"(?:^|[|;&`(]\s*|\$\(\s*|\bsudo\s+)(?:/\S*/)?(curl|wg
                           r"(?:\.exe)?(?=\s|$|[|;&)])", re.I | re.M)
 RISKY_CMD_RE = re.compile(r"base64\s+(-d|--decode)|powershell.*-(e|enc|encodedcommand)\b|\|\s*(ba)?sh\b|"
                           r"/dev/tcp/|mkfifo|chmod\s+\+x\s+/tmp|\b(whoami|hostname|ifconfig|printenv)\b|"
-                          r"crontab|schtasks|reg\s+add|launchctl|systemctl\s+enable|rm\s+-rf\s+[~/]", re.I)
+                          r"crontab|schtasks|reg\s+add|launchctl|systemctl\s+enable|rm\s+-rf\s+[~/]|"
+                          # hidden / policy-bypassing PowerShell and download cradles
+                          r"-w(?:indowstyle)?\s+hidden\b|-ex(?:ec|ecutionpolicy)?\s+bypass\b|\biex\b|Invoke-Expression|"
+                          r"DownloadString|DownloadFile|Start-BitsTransfer|"
+                          # launching a Windows executable from a package script
+                          r"(?:^|[;&|]\s*)start\s+(?:\"[^\"]*\"\s+|/\w+\s+)*[^\s;&|]*\.exe\b", re.I)
 
 
 def classify_command(cmd: str | None) -> str:

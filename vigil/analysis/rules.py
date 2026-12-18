@@ -58,6 +58,10 @@ _R = [
     Rule("MANIFEST-CONFUSION", "Registry metadata does not match the package contents", "manifest", Stage.evasion, S.high, S.high, S.high,
          "The scripts or dependencies the registry shows differ from the package.json inside the tarball (manifest confusion). "
          "Security tools that only read registry metadata are blind to what actually runs."),
+    Rule("DEP-UNTRUSTED-URL", "Dependency downloaded from a raw IP or unencrypted address", "dependency", Stage.delivery,
+         S.high, S.high, S.high,
+         "A dependency is fetched from a bare IP address or over plain http instead of the registry. Published "
+         "packages essentially never do this; it is how attackers pull in a payload that the registry never saw."),
     Rule("DEP-REMOTE", "Dependency is fetched from a URL or git, not the registry", "manifest", Stage.delivery, S.medium, S.medium, S.medium,
          "Dependencies pulled from arbitrary URLs bypass registry malware scanning and can change at any time."),
     Rule("BIN-EXECUTABLE", "Ships a compiled executable", "binary", Stage.execution, S.low, S.low, S.info,
@@ -84,6 +88,9 @@ _R = [
          "Strings are assembled with chr()/String.fromCharCode() to hide URLs, commands or module names from scanners."),
     Rule("OBF-MINIFIED-HOOK", "Install script is minified or packed", "obfuscation", Stage.evasion, S.medium, S.low, S.info,
          "Install-time code is packed into very long lines, which makes review hard."),
+    Rule("OBF-HIDDEN-URL", "Hides a web address in encoded text", "obfuscation", Stage.evasion, S.high, S.high, S.medium,
+         "A URL is stored base64- or hex-encoded and decoded at run time. Legitimate code has no reason to hide where "
+         "it connects; malware does it so the endpoint does not show up in a review or a simple search."),
     Rule("PAYLOAD-DECODED", "Hidden payload decoded", "obfuscation", Stage.evasion, S.medium, S.medium, S.low,
          "Vigil decoded an embedded payload. What it does is analysed and reported separately."),
     # ---- network -----------------------------------------------------------------------------

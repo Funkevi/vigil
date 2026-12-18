@@ -20,6 +20,7 @@ import json
 import re
 import statistics
 import tarfile
+import zipfile
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -78,6 +79,15 @@ def _open_zip(path: Path):
     return zf
 
 
+def _undouble(name: str) -> str | None:
+    """'tmp/x/pkg/a/b.py/a/b.py' -> 'a/b.py' (the repeated tail); None when the path has no repeated tail."""
+    parts = name.split("/")
+    for k in range(len(parts) // 2, 0, -1):
+        if parts[-k:] == parts[-2 * k:-k]:
+            return "/".join(parts[-k:])
+    return None
+
+
 class EmptySample(Exception):
     """A dataset entry with nothing to analyse; excluded from the metrics rather than counted as a miss."""
 
@@ -92,7 +102,17 @@ def read_sample(path: Path) -> tuple[str, bytes]:
         if arch:
             n = max(arch, key=lambda x: zf.getinfo(x).file_size)
             return Path(n).name, zf.read(n)
-        # loose files: repack them as a registry-style tarball in memory
+        # loose files. Some dataset entries are wheels unpacked with every file nested under its own path
+        # (pkg/__init__.py/pkg/__init__.py): undo that and rebuild a real wheel so install/import entry points work
+        undoubled = {n: _undouble(n) for n in names[:5000]}
+        if any(".dist-info/" in r for r in undoubled.values() if r):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as wz:
+                for n, r in undoubled.items():
+                    if r:
+                        wz.writestr(r, zf.read(n))
+            return f"{path.stem}-py3-none-any.whl", buf.getvalue()
+        # otherwise repack them as a registry-style tarball in memory
         buf = io.BytesIO()
         with tarfile.open(fileobj=buf, mode="w:gz") as tf:
             for n in names[:5000]:

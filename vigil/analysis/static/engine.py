@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from ...config import settings
 from ...models import DecodedPayload, Finding, PackageMeta
 from ...registry.archive import VFS
+from .. import patterns as P
 from . import js_ast, python_ast, shell
 from ...models import Severity
 from .collector import Collector
@@ -24,6 +25,7 @@ NPM_HOOKS = ("preinstall", "install", "postinstall")
 NATIVE_LIB_EXT = (".node", ".so", ".pyd", ".dll", ".dylib", ".a", ".lib", ".o", ".obj", ".wasm")
 CTX_RANK = {"install": 4, "startup": 4, "import": 3, "runtime": 1, "dormant": 0}
 SKIP_DIRS = re.compile(r"(^|/)(node_modules|\.git)/")
+LAUNCH_RE = re.compile(r"\b(spawn|spawnSync|fork|execFile|execFileSync|exec|execSync)\s*\(|new\s+Worker\s*\(")
 DORMANT_RE = re.compile(r"(^|/)(tests?|testing|__tests__|spec|docs?|examples?|samples?|benchmarks?|bench|ci|\.github|"
                         r"\.circleci|tools|scripts|vendored-[^/]+|third_party|thirdparty|vendor|fixtures?|demo|site)/", re.I)
 
@@ -74,6 +76,7 @@ class StaticEngine:
         self.col.recurse = self._recurse
         self.res = StaticResult()
         self.ctx: dict[str, str] = {}
+        self.js_root = ""
 
     # ------------------------------------------------------------ dispatch
     def _recurse(self, label: str, text: str, lang: str, context: str, depth: int) -> None:
@@ -123,6 +126,15 @@ class StaticEngine:
                 r = self.resolve_js(posixpath.dirname(p), spec)
                 if r and r not in seen:
                     queue.append(r)
+            # scripts this file launches as a new process or worker (spawn('node', [path.join(__dirname, 'x.js')]),
+            # fork('./worker.js'), new Worker(...)): they run in the same context as the launcher
+            if LAUNCH_RE.search(tree_src) and re.search(r"child_process|worker_threads", tree_src):
+                for spec in re.findall(r"""['"]((?:\.{0,2}/)?[\w@./-]+\.(?:c|m)?js)['"]""", tree_src):
+                    for base in (posixpath.dirname(p), self.js_root):
+                        r = self.resolve_js(base, spec if spec.startswith(".") else "./" + spec)
+                        if r and r not in seen and r != p:
+                            queue.append(r)
+                            break
 
     def npm(self) -> None:
         pjs = [p for p in self.vfs.find("package.json") if not SKIP_DIRS.search(p)]
@@ -131,6 +143,7 @@ class StaticEngine:
             return
         pj_path = pjs[0]
         root = posixpath.dirname(pj_path)
+        self.js_root = root
         try:
             pj = json.loads(_decode(self.vfs.files[pj_path]))
         except json.JSONDecodeError:
@@ -144,6 +157,8 @@ class StaticEngine:
         for hook, cmd in hooks.items():
             self.col.hit("HOOK-NPM", "install", pj_path, None, f'"{hook}": "{cmd[:200]}"', 0.9, target=hook, detail=cmd[:300])
             refs = shell.analyze(f"{pj_path} › scripts.{hook}", cmd, "install", self.col, 0)
+            # node -e "require('./index').run()" runs that module at install time too
+            refs += re.findall(r"""require\(\s*\\?['"](\.{0,2}/?[\w@./-]+)\\?['"]\s*\)""", cmd)
             for ref in refs:
                 r = self.resolve_js(root, ref) or (posixpath.normpath(posixpath.join(root, ref)) if posixpath.normpath(posixpath.join(root, ref)) in self.vfs.files else None)
                 if r:
@@ -181,6 +196,10 @@ class StaticEngine:
             s = str(spec)
             if re.match(r"^(https?:|git\+|git:|github:|gitlab:|bitbucket:|file:|link:)", s) or re.match(r"^[\w.-]+/[\w.-]+(#.*)?$", s):
                 self.col.hit("DEP-REMOTE", "install", pj_path, None, f'"{dep}": "{s[:120]}"', 0.75, target=dep, detail=s[:200])
+                host = P.url_host(s) if s.startswith(("http:", "https:")) else None
+                if host and (P.public_ip(host) or (s.startswith("http:") and not P.host_trusted(host))):
+                    self.col.hit("DEP-UNTRUSTED-URL", "install", pj_path, None, f'"{dep}": "{s[:120]}"', 0.8,
+                                 target=dep, detail=s[:200])
         # entry points
         main = pj.get("main") if isinstance(pj.get("main"), str) else "index.js"
         import_entries = [self.resolve_js(root, "./" + main.lstrip("./")) if not main.startswith(".") else self.resolve_js(root, main)]
@@ -206,14 +225,22 @@ class StaticEngine:
         return out
 
     def follow_py(self, entries: list[str], ctx: str, root_for: dict[str, str]) -> None:
+        # setup.py (depth 0) and the modules it imports directly run at install time; deeper modules are code that
+        # runs on import, which setup.py often triggers only to read a version string
+        depth_of = {e: 0 for e in entries}
         queue = list(entries)
         seen: set[str] = set()
         while queue:
-            p = queue.pop()
+            p = queue.pop(0)
             if p in seen:
                 continue
             seen.add(p)
-            self.set_ctx(p, ctx)
+            d = depth_of.get(p, 0)
+            self.set_ctx(p, ctx if (ctx != "install" or d <= 1) else "import")
+            def enqueue(f: str, d=d) -> None:
+                if f not in depth_of:
+                    depth_of[f] = d + 1
+                queue.append(f)
             src = _decode(self.vfs.files.get(p, b""))
             root = root_for.get(p) or posixpath.dirname(p)
             pkg_dir = posixpath.dirname(p)
@@ -232,7 +259,7 @@ class StaticEngine:
                             for cand in (posixpath.join(d, *t.split(".")) + ".py", posixpath.join(d, *t.split("."), "__init__.py")):
                                 if cand in self.vfs.files:
                                     root_for.setdefault(cand, root)
-                                    queue.append(cand)
+                                    enqueue(cand)
                         continue
                     mods = [base]
                 else:
@@ -240,7 +267,7 @@ class StaticEngine:
                 for mod in mods:
                     for f in self.py_module_files(root, mod):
                         root_for.setdefault(f, root)
-                        queue.append(f)
+                        enqueue(f)
 
     def pypi(self) -> None:
         files = self.vfs.files
@@ -383,6 +410,7 @@ class StaticEngine:
             elif _is_executable(data[:2048], p):
                 self.col.hit("BIN-EXECUTABLE", ctx or "runtime", p, None, None, 0.6,
                              detail=f"{len(data):,} bytes")
+        self.correlate()
         self.res.findings = self.col.findings
         self.res.decoded = self.col.decoded
         self.res.contexts = dict(self.ctx)
@@ -392,6 +420,32 @@ class StaticEngine:
             listing.append({"path": p, "size": len(data), "context": self.ctx.get(p, "dormant" if DORMANT_RE.search(p) else "runtime"), "flagged": p in flagged})
         self.res.files = listing[:3000]
         return self.res
+
+
+    def correlate(self) -> None:
+        """Per-file combinations that are stronger than their parts. A file that collects host or environment
+        data, makes a network request and names an exfiltration endpoint (request catcher, OOB tester, tunnel,
+        chat webhook, dead drop) is exfiltration wherever it runs; on its own each signal is weak at run time."""
+        by_file: dict[str, list[Finding]] = {}
+        for f in self.col.findings:
+            if f.file:
+                by_file.setdefault(f.file.split(" -> ")[0], []).append(f)
+        for path, fs in by_file.items():
+            rules_here = {f.rule for f in fs}
+            if "EXFIL-FLOW" in rules_here:
+                continue
+            iocs = [f for f in fs if f.rule == "NET-IOC" and "IP lookup" not in str(f.evidence.get("detail", ""))]
+            collects = [f for f in fs if f.rule in ("COLLECT-RECON", "COLLECT-ENV-DUMP", "COLLECT-ENV-SECRET", "COLLECT-SECRET-FILE")]
+            sends = [f for f in fs if f.rule in ("NET-CALL", "NET-DNS") or (f.rule == "NET-IOC" and f.evidence.get("call"))
+                     or (f.rule == "EXEC-SHELL" and
+                     P.NET_TOOLS_RE.search(str(f.evidence.get("detail", ""))))]
+            if iocs and collects and sends:
+                ctx = max((f.context for f in fs), key=lambda c: CTX_RANK.get(c, 0))
+
+                self.col.hit("EXFIL-FLOW", ctx, path, iocs[0].line, iocs[0].snippet, 0.8,
+                             labels=sorted({f.rule.split("-", 1)[1].lower() for f in collects}),
+                             target=iocs[0].evidence.get("target"),
+                             title="Sends host information to an attacker-style endpoint")
 
 
 def analyze_package(vfs: VFS, ecosystem: str, meta: PackageMeta | None = None) -> StaticResult:

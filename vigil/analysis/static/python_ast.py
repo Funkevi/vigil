@@ -61,6 +61,7 @@ FILE_FUNCS = {"open", "io.open", "codecs.open", "pathlib.Path", "os.listdir", "o
               "os.path.exists", "os.scandir", "sqlite3.connect", "shutil.make_archive", "zipfile.ZipFile"}
 NATIVE_RE = re.compile(r"(VirtualAlloc|VirtualProtect|CreateThread|RtlMoveMemory|WriteProcessMemory|"
                        r"CreateRemoteThread|NtAllocateVirtualMemory|mprotect|PROT_EXEC)")
+EXEC_MEM_RE = re.compile(r"VirtualAlloc|VirtualProtect|NtAllocateVirtualMemory|PROT_EXEC|PAGE_EXECUTE|0x40\b|mprotect")
 SECRET_LABELS = {"env", "secret", "recon", "envsecret", "envpart"}
 TAINT_SOURCE_RE = re.compile(r"environ|getenv|gethostname|getuser|getlogin|platform\.|uname|getnode|getfqdn|expanduser|"
                              r"b64decode|decompress|unhexlify|fromhex|marshal|pickle|open\(|read_text|read_bytes|Path\(")
@@ -474,6 +475,10 @@ class PythonAnalyzer:
                 labels |= self.expr_labels(call.func.value, scope)  # sock.send(...) where sock tainted? keep
             ex = exfil_labels(labels, ctx)
             host = P.url_host(url) if url and "://" in url else None
+            if ex and url is None and call.args and not _built_string(call.args[0]) and not any(
+                    self.expr_labels(a, scope) for a in list(call.args[1:]) + [k.value for k in call.keywords]):
+                # urlopen(path_from_config): the tainted value is *where* to read from, not data sent to a fixed host
+                ex = []
             skip, cap = token_flow(ex, host) if ex else (True, None)
             if ex and not skip:
                 self.hit("EXFIL-FLOW", call, 0.6 if cap else 0.88, labels=ex, target=host or url or q, cap=cap)
@@ -513,7 +518,9 @@ class PythonAnalyzer:
             self.hit("COLLECT-RECON", call, 0.6, target=q)
 
         if NATIVE_RE.search(q) or (q.startswith("ctypes") and any(NATIVE_RE.search(s) for s in self.strings_in(call))):
-            self.hit("NATIVE-SHELLCODE", call, 0.85, target=q)
+            # copying memory or starting a thread is ordinary Windows interop; a loader also makes memory executable
+            exe_mem = bool(EXEC_MEM_RE.search(self.src))
+            self.hit("NATIVE-SHELLCODE", call, 0.85 if exe_mem else 0.4, target=q, cap=None if exe_mem else Severity.low)
         if q == "mmap.mmap" and any("PROT_EXEC" in (self.qn(k.value) or "") for k in call.keywords):
             self.hit("NATIVE-SHELLCODE", call, 0.85, target=q)
 
@@ -546,7 +553,7 @@ class PythonAnalyzer:
             iocs = P.ioc_match(url)
             strong = [(i, k) for i, k in iocs if k not in P.WEAK_IOC]
             if strong:
-                self.hit("NET-IOC", node, 0.9, target=strong[0][0], detail=strong[0][1])
+                self.hit("NET-IOC", node, 0.9, target=strong[0][0], detail=strong[0][1], call=q)
                 return
             ip = P.public_ip(url)
             if ip:
@@ -577,6 +584,9 @@ class PythonAnalyzer:
             if kind in P.WEAK_IOC:
                 continue
             self.hit("NET-IOC", node, 0.75, target=ind, detail=kind)
+        hidden = P.hidden_url(s)
+        if hidden:
+            self.hit("OBF-HIDDEN-URL", node, 0.8, target=P.url_host(hidden) or hidden[:80], detail=hidden)
         doc_like = "\n" in s or s[:1].isspace() or "```" in s or len(s) > 400 or bool(re.match(r"^(#|\*|-|\$ |>|\.\.)", s))
         for rule, m in P.string_indicators(s):
             if rule in ("COLLECT-SECRET-FILE", "PERSIST"):

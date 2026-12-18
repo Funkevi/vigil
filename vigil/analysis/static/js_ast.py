@@ -33,7 +33,7 @@ SHELL = {"child_process.exec", "child_process.execSync", "child_process.spawn", 
          "execa.sync", "execa.command", "cross-spawn", "cross-spawn.sync", "node:child_process.exec",
          "node:child_process.execSync", "node:child_process.spawn", "node:child_process.spawnSync",
          "node:child_process.execFile", "node:child_process.execFileSync"}
-EXEC = {"eval", "Function", "vm.runInNewContext", "vm.runInThisContext", "vm.runInContext", "vm.Script",
+EXEC = {"eval", "Function", "Function.constructor", "Function.prototype.constructor", "vm.runInNewContext", "vm.runInThisContext", "vm.runInContext", "vm.Script",
         "vm.compileFunction", "node:vm.runInNewContext", "node:vm.runInThisContext", "module._compile",
         "Module._compile", "module.constructor.prototype._compile"}
 DECODE = {"atob", "zlib.inflateSync", "zlib.gunzipSync", "zlib.unzipSync", "zlib.brotliDecompressSync",
@@ -598,18 +598,23 @@ class JSAnalyzer:
             if ex and P.NET_TOOLS_RE.search(cmd):
                 self.hit("EXFIL-FLOW", n, 0.85, labels=ex, target="shell command")
 
-        if q in EXEC or (fn is not None and self.text(fn) in ("eval", "Function", "(0, eval)")) or \
+        if q in EXEC or (fn is not None and (self.text(fn) in ("eval", "Function", "(0, eval)", "Function.constructor",
+                                                                 "Function.prototype.constructor")
+                                             or self.text(fn).endswith(".constructor.constructor"))) or \
                 (q in ("setTimeout", "setInterval") and arglist and arglist[0].type in ("string", "template_string")):
             first = arglist[0] if arglist else None
             lit = self.strval(first) if first is not None else None
-            if lit is not None and q not in ("Function",):
+            if lit is not None and not (q or self.text(fn)).startswith("Function") and "constructor" not in self.text(fn):
                 if self.col.recurse and len(lit) > 10 and self.depth < 3:
                     self.col.recurse(f"{self.path} -> eval@L{self.line(n)}", lit, "js", ctx, self.depth + 1)
             elif first is not None:
                 labels = set().union(*(self.expr_labels(a) for a in arglist))
                 direct = any(c.type == "call_expression" and ("decoded" in self.call_labels(c))
                              for a in arglist for c in self.walk(a))
-                if "decoded" in labels and (direct or not self.bundle_like()):
+                if "netobj" in labels or self.in_net_callback(n):
+                    self.hit("NET-DOWNLOAD-EXEC", n, 0.9 if "netobj" in labels else 0.75, target=q,
+                             detail="runs code it downloaded")
+                elif "decoded" in labels and (direct or not self.bundle_like()):
                     self.hit("OBF-EXEC-DECODED", n, 0.92 if direct else 0.75, target=q)
                 elif "decoded" in labels:
                     # in large single-scope bundles taint is coarse: report the eval, not a proven decode-and-run
@@ -689,7 +694,7 @@ class JSAnalyzer:
         if url:
             strong = [(i, k) for i, k in P.ioc_match(url) if k not in P.WEAK_IOC]
             if strong:
-                self.hit("NET-IOC", n, 0.9, target=strong[0][0], detail=strong[0][1])
+                self.hit("NET-IOC", n, 0.9, target=strong[0][0], detail=strong[0][1], call=q)
                 return
             ip = P.public_ip(url)
             if ip:
@@ -698,6 +703,20 @@ class JSAnalyzer:
         host = P.url_host(url) if url and "://" in url else None
         self.hit("NET-CALL", n, 0.7, target=host or q, host=host, detail=url[:200] if url else None,
                  cap=self.net_cap(host))
+
+    def in_net_callback(self, n: Node) -> bool:
+        """Is n inside a function passed to a network call (https.get(url, res => ...))?"""
+        x, inside_fn = n.parent, False
+        while x is not None:
+            if x.type in FUNC_TYPES:
+                inside_fn = True
+            elif inside_fn and x.type == "call_expression":
+                fn = x.child_by_field_name("function")
+                q = (self.qn(fn) or "") if self.rooted(fn) else ""
+                if q in NET_CALLABLE or (q.startswith(NET_PREFIX) and q.rsplit(".", 1)[-1] in NET_VERBS_JS):
+                    return True
+            x = x.parent
+        return False
 
     def bundle_like(self) -> bool:
         if self._bundle is None:
@@ -722,6 +741,12 @@ class JSAnalyzer:
         for ind, kind in P.ioc_match(s):
             if kind not in P.WEAK_IOC:
                 self.hit("NET-IOC", n, 0.75, target=ind, detail=kind)
+        hidden = P.hidden_url(s)
+        if hidden:
+            self.hit("OBF-HIDDEN-URL", n, 0.8, target=P.url_host(hidden) or hidden[:80], detail=hidden)
+            for ind, kind in P.ioc_match(hidden):
+                if kind not in P.WEAK_IOC:
+                    self.hit("NET-IOC", n, 0.8, target=ind, detail=f"{kind} (hidden)")
         doc_like = "\n" in s or s[:1].isspace() or "```" in s or len(s) > 400 or bool(re.match(r"^(#|\*|-|\$ |>)", s))
         for rule, m in P.string_indicators(s):
             if rule in ("COLLECT-SECRET-FILE", "PERSIST"):
