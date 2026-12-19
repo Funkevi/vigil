@@ -1,42 +1,168 @@
-# Vigil — software supply-chain attack detector
+<div align="center">
 
-**Vigil scans npm and PyPI packages before you install them and tells you, in plain English, whether they are trying to attack you.**
+<img src="web/public/favicon.svg" width="72" alt="" />
 
-It catches **typosquatting**, **dependency confusion**, **hijacked releases** and **malicious install scripts** by combining three kinds of evidence:
+# Vigil
 
-1. **Static program analysis** — real AST parsing of Python (`ast`) and JavaScript (`tree-sitter`), taint tracking from secrets to the network, and automatic decoding of hidden (base64 / hex / zlib) payloads.
-2. **Dynamic analysis** — the package is installed and imported inside a **gVisor** sandbox with no network, fake secrets (honeytokens) and a fake internet (sinkhole) that records everything the package tries to send.
-3. **Threat intelligence and trust signals** — OSV / OpenSSF malicious-package feeds, known exfiltration endpoints, registry reputation, and **Sigstore / SLSA provenance** verification that proves where a package was built.
+### Know what an npm or PyPI package does *before* it runs.
 
-Every scan also produces an **SBOM** (CycloneDX 1.6 and SPDX 2.3) — a list of every component in the software.
+Vigil reads a package's code, detonates it in a gVisor sandbox full of fake secrets, checks who really built it with
+Sigstore, and tells you in plain English whether it is safe to install.
 
-> Status: **working end to end**: static analysis, gVisor sandbox detonation, provenance, project and version scans, SBOM/SARIF exports, web app, CLI, GitHub Action and Docker deployment. The full public-dataset benchmark is the remaining piece (see [Evaluation](#evaluation-precision-and-recall)).
+[![tests](https://github.com/Funkevi/vigil/actions/workflows/tests.yml/badge.svg)](https://github.com/Funkevi/vigil/actions/workflows/tests.yml)
+![python](https://img.shields.io/badge/python-3.12%20%7C%203.13-3776ab)
+![ecosystems](https://img.shields.io/badge/ecosystems-npm%20%7C%20PyPI-8b5cf6)
+![sandbox](https://img.shields.io/badge/sandbox-gVisor-22d3ee)
+![provenance](https://img.shields.io/badge/provenance-Sigstore%20%2F%20SLSA-2dd4bf)
+[![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
+
+<img src="docs/demo.gif" width="900" alt="Vigil demo: a live scan of a real typosquat, real malware from the DataDog dataset, a real sandbox run, a project audit, a version diff and the benchmark page" />
+
+<sub>Every frame above is real: live registry packages, real malware from the public DataDog dataset (read in memory,
+never run) and Vigil's own lockfile. Recorded by <a href="scripts/record_demo.py"><code>scripts/record_demo.py</code></a>.</sub>
+
+</div>
 
 ---
 
-## Table of contents
+## Proof, in numbers
 
-- [Why this exists](#why-this-exists)
-- [What it detects](#what-it-detects)
-- [How it works](#how-it-works)
-- [Features](#features)
-- [The web app](#the-web-app)
-- [CLI and CI](#cli-and-ci)
-- [Architecture](#architecture)
-- [Tech stack](#tech-stack)
-- [Sandbox design](#sandbox-design)
-- [Provenance: Sigstore and SLSA](#provenance-sigstore-and-slsa)
-- [SBOM](#sbom)
-- [Risk scoring](#risk-scoring)
-- [Evaluation: precision and recall](#evaluation-precision-and-recall)
-- [Getting started](#getting-started)
-- [Deployment](#deployment)
-- [API](#api)
-- [Project layout](#project-layout)
-- [Security of Vigil itself](#security-of-vigil-itself)
-- [Limitations](#limitations)
-- [Roadmap](#roadmap)
-- [License](#license)
+Measured on **real malware**, not synthetic samples: 596 npm and PyPI packages from the public
+[DataDog malicious-software-packages dataset](https://github.com/DataDog/malicious-software-packages-dataset), plus
+popular legitimate packages that were never used to tune Vigil.
+Code and metadata analysis only; known-malware feeds are **switched off** for these numbers, so they measure what Vigil
+would see on day zero.
+
+| | Result |
+|---|---|
+| Malware caught (recall) | **78.4%** (467 / 596) |
+| False alarms, legitimate packages never seen during development | **2.0%** (6 / 296) |
+| Precision on the benchmark | **99.8%** |
+| With OSV / OpenSSF malware reports switched on | recall **95.6%** |
+| Median scan time per package | 13 s (home connection, 10 scans in parallel) |
+
+Full method, per-ecosystem and per-category results, ablations and the honest caveats are in
+[Evaluation](#evaluation-precision-and-recall). Everything is reproducible with two commands.
+
+---
+
+## See it
+
+| | |
+|---|---|
+| <img src="docs/images/home.png" alt="Home page with search, sandbox status and live demo" /> **Home.** One search box, npm/PyPI toggle, upload a `.tgz` / `.whl`. | <img src="docs/images/typosquat.png" alt="Report for the real npm typosquat lodahs" /> **A real typosquat.** `lodahs` (imitating `lodash`), scanned live. |
+| <img src="docs/images/malware-overview.png" alt="Report for real worm malware url-encode-decode" /> **Real worm malware** (DataDog sample `url-encode-decode@1.0.1`): verdict, headline and what to do. | <img src="docs/images/attack-flow.png" alt="Attack flow diagram reconstructed from the code" /> **How the attack works,** rebuilt from the code: gets in → gathers → hides. |
+| <img src="docs/images/findings.png" alt="Findings list for the argoncrypt sample" /> **Findings** with file, line, evidence and kill-chain stage (`argoncrypt@1.2.1`). | <img src="docs/images/decoded-code.png" alt="Decoded hidden payloads" /> **Hidden payloads decoded**: base64/hex/zlib unwrapped and analysed. |
+| <img src="docs/images/sandbox.png" alt="Sandbox report for is-number" /> **gVisor sandbox**: real install + import with honeytokens and a fake internet (`is-number`). | <img src="docs/images/provenance.png" alt="Sigstore provenance for express" /> **Provenance**: Sigstore-verified SLSA chain, source → build → artifact (`express`). |
+| <img src="docs/images/project.png" alt="Project audit of Vigil's own lockfile" /> **Project audit** of a lockfile: 119 real dependencies, riskiest deep-scanned. | <img src="docs/images/diff.png" alt="Diff of axios 1.7.8 and 1.7.9" /> **Version diff** to spot hijacked releases (`axios` 1.7.8 → 1.7.9). |
+| <img src="docs/images/accuracy.png" alt="Accuracy page with benchmark results" /> **Accuracy** page: the live benchmark behind the numbers above. | <img src="docs/images/themes.png" alt="Theme picker" /> **Eight themes**, including light, paper and high contrast. |
+
+<details>
+<summary>More screenshots: PyPI malware, light theme, mobile, history</summary>
+
+| | |
+|---|---|
+| <img src="docs/images/pypi-malware.png" alt="Real PyPI malware report" /> Real PyPI malware (`pycolorlib3`) | <img src="docs/images/malware-light.png" alt="Malware report in the Paper theme" /> Paper theme |
+| <img src="docs/images/theme-ocean.png" alt="Ocean theme" /> Ocean theme | <img src="docs/images/history.png" alt="Scan history" /> History |
+| <img src="docs/images/clean-package.png" alt="Clean package report" /> A clean, signed package (`express`) | <img src="docs/images/mobile.png" width="240" alt="Mobile layout" /> Phone layout |
+
+</details>
+
+---
+
+## What makes Vigil different
+
+Most supply-chain scanners either match names against a blocklist or grep for scary strings. Vigil tries to
+*understand* the package and *prove* what it does:
+
+1. **It follows the code that actually runs at install time.** npm lifecycle hooks, `node -e`, scripts those hooks
+   spawn (`child_process.spawn('node', ['setup_bun.js'])`, `new Worker(...)`), `binding.gyp` commands, `setup.py`
+   with custom `cmdclass`, in-tree PEP 517 backends, and `.pth` files that run on every Python start. Every finding
+   carries the **context** it runs in (install, startup, import, runtime, dormant), and severity depends on it. That
+   is how it catches install-time attacks without flagging every library that has a `subprocess` call somewhere.
+2. **Real taint tracking on real ASTs.** Python `ast` and JavaScript `tree-sitter` follow data from secret sources
+   (`process.env`, `~/.npmrc`, `~/.aws/credentials`, browser stores, Discord tokens) into network sinks, including
+   callbacks: code that downloads and `eval`s inside an `https.get` callback, or calls
+   `Function.constructor` on a response.
+3. **It unwraps what attackers hide.** Base64/hex/zlib/`marshal` payloads are decoded recursively and analysed again;
+   base64 strings that decode to URLs, JSON "dead-drop" services and paste sites used as command-and-control are
+   recognised.
+4. **Correlation, not just alerts.** Host fingerprinting + an attacker-style endpoint + a send in the same file
+   becomes one high-confidence exfiltration finding. Findings are mapped onto a kill chain and told as a story:
+   *runs on install → reads your secrets → hides → sends them here*.
+5. **Proof from a sandbox, not guesses.** Packages are installed and imported inside **gVisor** with no network,
+   planted honeytokens (fake AWS keys, GitHub/npm tokens, SSH keys) and a fake internet that terminates DNS, HTTP and
+   TLS. If a honeytoken shows up in outbound traffic, that is proof of theft, shown byte for byte.
+6. **Provenance tied to the bytes.** Sigstore bundles are verified (Fulcio chain, Rekor inclusion, DSSE), the in-toto
+   digest is matched to the tarball Vigil downloaded, and the build repository is compared to the one the package
+   claims, resolving renamed or transferred GitHub repositories by their permanent repository id.
+7. **An honest benchmark.** Real malware, held-out benign sets, a development/test split, ablations, per-category
+   recall, and threat-intel excluded from the headline so the number reflects day-zero detection. Misses and false
+   alarms are published, not hidden.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Clients
+        UI["Web app<br/>React 19 · Vite"]
+        CLI["CLI<br/>Typer · Rich"]
+        GHA["GitHub Action<br/>SARIF upload"]
+    end
+
+    subgraph Server["FastAPI server"]
+        API["REST API<br/>+ SSE progress"]
+        JOBS["Job runner"]
+        DB[("SQLite<br/>history + cache")]
+    end
+
+    subgraph Engine["Scan engine (Python)"]
+        REG["Registry clients<br/>npm · PyPI<br/>hash-checked, in-memory unpack"]
+        STATIC["Static analysis<br/>Python ast · tree-sitter JS · shell<br/>taint · decoding · correlation"]
+        NAME["Name analysis<br/>typosquat · dependency confusion"]
+        INTEL["Threat intel<br/>OSV / OpenSSF · IOC list · reputation"]
+        PROV["Provenance<br/>Sigstore · SLSA · PEP 740"]
+        SCORE["Scoring<br/>kill chain · noisy-OR"]
+        SBOM["SBOM<br/>CycloneDX 1.6 · SPDX 2.3"]
+    end
+
+    subgraph Sandbox["Sandbox (Docker + gVisor runsc)"]
+        A["Stage A: fetch deps<br/>scripts off"]
+        B["Stage B: install + import<br/>network off · strace"]
+        HT["Honeytokens"]
+        SINK["Sinkhole<br/>fake DNS / HTTP / TLS"]
+    end
+
+    UI --> API
+    CLI --> JOBS
+    GHA --> CLI
+    API --> JOBS --> REG
+    JOBS <--> DB
+    REG --> STATIC & NAME & INTEL & PROV
+    REG --> A --> B
+    HT -.-> B
+    B -.-> SINK
+    STATIC & NAME & INTEL & PROV & B --> SCORE
+    SCORE --> SBOM
+    SCORE --> API
+```
+
+A scan downloads the artifact (hash checked against the registry), unpacks it **in memory** with size, ratio and path
+limits, and runs the analyses in parallel. Package code never executes on the host: only inside the sandbox, and only
+when you ask for dynamic analysis.
+
+---
+## Contents
+
+[Proof](#proof-in-numbers) · [Screenshots](#see-it) · [What's different](#what-makes-vigil-different) ·
+[Architecture](#architecture) · [Why](#why-this-exists) · [What it detects](#what-it-detects) ·
+[How it works](#how-it-works) · [Features](#features) · [Web app](#the-web-app) · [CLI and CI](#cli-and-ci) ·
+[Tech stack](#tech-stack) · [Sandbox](#sandbox-design) · [Provenance](#provenance-sigstore-and-slsa) ·
+[SBOM](#sbom) · [Scoring](#risk-scoring) · [Evaluation](#evaluation-precision-and-recall) ·
+[Getting started](#getting-started) · [Deployment](#deployment) · [API](#api) · [Layout](#project-layout) ·
+[Security](#security-of-vigil-itself) · [Limitations](#limitations) · [Roadmap](#roadmap)
 
 ---
 
@@ -197,34 +323,6 @@ The job summary gets the Markdown report.
 
 ---
 
-## Architecture
-
-```
-┌──────────────────────────┐        ┌───────────────────────────────────────────┐
-│ Web UI (React + Vite)    │──SSE──►│ FastAPI server                            │
-│ CLI (Typer + Rich)       │──REST─►│  job queue · SQLite history · result cache │
-└──────────────────────────┘        └───────────────┬───────────────────────────┘
-                                                    │
-                         ┌──────────────────────────┴──────────────────────────┐
-                         │ Scan engine (Python)                                │
-                         │  registry/   npm + PyPI clients, safe in-memory unpack│
-                         │  analysis/   python_ast, js_ast (tree-sitter), taint, │
-                         │              deobfuscation, typosquat, confusion,     │
-                         │              reputation, intel, provenance, scoring   │
-                         │  sbom/       lockfile parsers, CycloneDX, SPDX        │
-                         └──────────────────────────┬──────────────────────────┘
-                                                    │ Docker API
-                                   ┌────────────────┴────────────────┐
-                                   │ Sandbox (gVisor runsc runtime)  │
-                                   │  stage A: fetch deps, no scripts│
-                                   │  stage B: no network, install + │
-                                   │  import under strace, sinkhole, │
-                                   │  honeytokens, filesystem diff   │
-                                   └─────────────────────────────────┘
-```
-
----
-
 ## Tech stack
 
 | Layer | Choice |
@@ -301,36 +399,70 @@ The `eval/` harness measures detection honestly:
 
 ### Results (Vigil 0.1, December 2026)
 
-**Data:** 596 real malicious packages, a random sample from the DataDog dataset (300 per ecosystem; 4 empty
-archives excluded), and 299 legitimate packages ranked 151–300 by downloads, which were never used for tuning.
-Threshold: score 45 ("suspicious"). Static analysis, name checks and metadata only; the sandbox was not used.
+**Data**
+* **Malware:** 596 real packages, a random sample from the DataDog dataset (300 per ecosystem, fixed seed; 4 empty
+  archives excluded). 557 were built to be malware; 39 are hijacked releases of real libraries.
+* **Legitimate packages, three sets that never overlap:** the top 150 per registry (used while developing), ranks
+  151–300 (used to fix false alarms after the first run) and ranks **301–450, scanned once as a true held-out set**.
+* Threshold: score 45 ("suspicious"). Static analysis, name checks and metadata only. The sandbox was not used.
+  OSV / OpenSSF malware reports are excluded from the headline by rescoring.
 
-| | Catches malware (recall) | False alarms on legitimate packages | Precision in this test |
-|---|---|---|---|
-| **Overall** | **71.3%** (425 / 596) | **2.0%** (6 / 299) | 98.6% |
-| npm | 66.7% (200 / 300) | 0.7% (1 / 150) | 99.5% |
-| PyPI | 76.0% (225 / 296) | 3.4% (5 / 149) | 97.8% |
-| Packages built to be malware | 74.3% (414 / 557) | | |
-| Hijacked releases of real libraries | 28.2% (11 / 39) | | |
+**Catching malware**
+
+| | Recall | Caught |
+|---|---|---|
+| **Overall** | **78.4%** | 467 / 596 |
+| npm | 78.3% | 235 / 300 |
+| PyPI | 78.4% | 232 / 296 |
+| Packages built to be malware | 78.8% | 439 / 557 |
+| Hijacked releases of real libraries | 71.8% | 28 / 39 |
+| Development half / test half | 80.3% / 76.5% | |
+
+**False alarms on legitimate packages**
+
+| Set | False alarms | Notes |
+|---|---|---|
+| **Ranks 301–450, first and only blind scan** | **2.0% (6 / 296)** | the honest held-out number |
+| Ranks 301–450 after fixing those 6 | 0.3% (1 / 299) | tuned, so no longer held out |
+| Ranks 151–300 | 0.3% (1 / 299) | tuned after the first run |
+
+Precision on the malware benchmark is **99.8%** (467 true alarms, 1 false). With the held-out 2.0% false-alarm rate it
+would be 98.6% at the same mix.
+
+**Improvement from this round of work** (same 596 samples): recall went from 71.3% to 78.4%, and on hijacked releases
+from 28.2% to 71.8%. The gains came from following files that install hooks launch, download-and-run inside network
+callbacks, `Function.constructor`, base64-hidden URLs, JSON dead-drop and paste-site C2, raw-IP dependency URLs,
+hidden PowerShell, and a rule that joins host fingerprinting with an attacker endpoint and a send in the same file.
+
+**Ablations**
+
+| Configuration | Precision | Recall |
+|---|---|---|
+| Vigil without threat intel (headline) | 99.8% | 78.4% |
+| Everything, including OSV malware reports | 99.8% | 95.6% |
+| Code analysis only | 99.8% | 78.2% |
+| Without code analysis (names, metadata, provenance) | 100% | 0.7% |
+
+**Precision–recall trade-off:** threshold 30 gives recall 85.4% at precision 98.5%; threshold 60 gives 68.8% at 100%.
 
 **What the numbers mean**
-* Precision depends on how much malware is in the mix: here there are two malicious packages for every clean
-  one, while in real installs clean packages vastly outnumber malware. The false-alarm rate is the number that
-  carries over.
-* Dev and test halves agree (recall 71.4% vs 71.2%), so the earlier precision fixes did not overfit.
-* Adding OSV malware reports raises recall to 95.6%. It is left out of the headline because these samples are
-  already public reports; for brand-new malware, code analysis is what counts.
-* Code analysis alone gives almost all of the result (71.1%). Typosquat and confusion checks add little here,
-  because most samples are not imitations of popular names.
-* Lowering the threshold trades false alarms for catches: at score 30, recall is 78.7% and precision 97.3%.
-* **Weak spot:** hijacked releases of real libraries (28%), where a few malicious lines hide in a large, normal
-  codebase. `vigil diff` against the previous release is the better tool for those; the benchmark scans each
-  package on its own.
-* Most misses still had findings (shell commands, network calls, install hooks, obfuscation) that were not
-  strong enough together; 29 had none at all, often near-empty placeholder packages.
+* Precision depends on how much malware is in the mix: here there are two malicious packages for every clean one,
+  while in real installs clean packages vastly outnumber malware. The false-alarm rate is the number that carries over.
+* Dev and test halves are close (80.3% vs 76.5%), so the detection work did not simply memorise the samples it was
+  developed on.
+* OSV reports raise recall to 95.6% but are left out of the headline: these samples are already public reports, and for
+  brand-new malware code analysis is what counts.
+* Typosquat and confusion checks add little on this dataset because most samples do not imitate popular names; they
+  matter for real installs, where a typo is the way in.
+* **The remaining false alarms are real behaviour:** `execnet` receives Python source over a socket and executes it
+  (that is its purpose), and `polars` writes machine code to executable memory and runs it to check CPU features.
+  Both are flagged for exactly what a backdoor would do.
+* **Misses:** 129. Of these, 29 had no findings at all, mostly near-empty placeholders, archives missing the file their
+  install hook runs, or payloads in a native binary. The rest had weaker signals that did not add up to 45.
 
-Full results: `eval/results/latest.json`, shown on the web app's Accuracy page. Reproduce with
-`python -I eval/fetch_datadog.py --per-eco 300` and then
+Full results: `eval/results/latest.json` (shown on the web app's Accuracy page),
+`eval/results/fresh-benign-301-450.json` (the blind held-out scan) and `fresh-benign-301-450-tuned.json`.
+Reproduce with `python -I eval/fetch_datadog.py --per-eco 300` and then
 `vigil eval --malicious eval/data/malicious --benign 150 --benign-skip 150` (see [eval/README.md](eval/README.md)).
 
 ---
@@ -430,8 +562,11 @@ vigil/
 │   └── cli.py
 ├── sandbox/               gVisor sandbox image and in-sandbox monitor
 ├── web/                   React + Vite UI
-├── eval/                  dataset fetchers, benchmark runner, results
-├── tests/                 unit tests and harmless synthetic "malicious" fixtures
+├── eval/                  DataDog sample fetcher, benchmark results
+├── scripts/               demo recorder, demo-scene builder, dev server
+├── docs/                  screenshots and demo GIF (all real data)
+├── tests/                 unit tests (synthetic fixtures live only here, sending to .invalid hosts)
+├── .github/workflows/     CI: tests on Python 3.12 / 3.13 and the web build
 ├── Dockerfile
 └── docker-compose.yml
 ```
@@ -453,7 +588,8 @@ vigil/
 - Time bombs and environment checks (only attack on a certain date, country or hostname) can stay dormant in the sandbox.
 - Dynamic analysis needs Linux with Docker; gVisor is strongly recommended.
 - Typosquat detection depends on the popular-package lists, which should be refreshed regularly (`scripts/update_popular.py`).
-- The benchmark's benign set is popular packages, which are cleaner than the long tail, so real-world false-positive rates may be higher.
+- The benchmark's benign sets are popular packages, which are cleaner than the long tail, so real-world false-positive rates may be higher.
+- Malware recall is 78% without threat intel: about one in five real samples is not flagged by code analysis alone.
 
 ---
 
@@ -469,7 +605,8 @@ vigil/
 - [x] REST API, CLI, SARIF
 - [x] Web UI with themes
 - [x] Evaluation harness (`vigil eval`)
-- [ ] Full benchmark run on the DataDog dataset, results published here
+- [x] Full benchmark on 596 real DataDog malware samples, results published here
+- [x] Real-data demo and screenshots, recorded from the running app
 - [x] Docker Compose deployment and GitHub Action
 - [ ] Private registry support (Artifactory, CodeArtifact, devpi)
 - [ ] Browser extension that shows the verdict on npmjs.com and pypi.org

@@ -1,0 +1,126 @@
+{
+ "generated_at": "2026-12-18T17:28:12.534489+00:00",
+ "scenes": [
+  {
+   "title": "a real squat on npm",
+   "source": "npm registry, live",
+   "lines": [
+    {
+     "t": "vigil scan npm:lodahs",
+     "type": true,
+     "c": "p"
+    },
+    {
+     "t": "✓ resolved lodahs@0.0.1-security",
+     "c": "dm"
+    },
+    {
+     "t": "! Removed by the registry for security reasons (lodahs@0.0.1-security) · intel",
+     "c": "bad"
+    },
+    {
+     "t": "! Known malicious package (MAL-2025-25502) · intel",
+     "c": "bad"
+    },
+    {
+     "t": "! Name imitates 'lodash' (swapped letters) (lodash) · name",
+     "c": "bad"
+    },
+    {
+     "t": ""
+    },
+    {
+     "t": "  MALICIOUS  100/100",
+     "c": "bad",
+     "wait": 450
+    },
+    {
+     "t": "  Do not install it.",
+     "c": "dm"
+    }
+   ]
+  },
+  {
+   "title": "a real worm sample (DataDog dataset)",
+   "source": "DataDog dataset · samples/npm/compromised_lib/url-encode-decode/1.0.1/2025-11-24-url-encode-decode-v1.0.1.zip",
+   "lines": [
+    {
+     "t": "vigil scan --file url-encode-decode-1.0.1.tgz",
+     "type": true,
+     "c": "p"
+    },
+    {
+     "t": "✓ 2,646 KB archive read in memory · not executed",
+     "c": "dm"
+    },
+    {
+     "t": "! Known malicious package (MAL-2025-190940) · intel",
+     "c": "bad"
+    },
+    {
+     "t": "! Code is machine-obfuscated · install",
+     "c": "bad"
+    },
+    {
+     "t": "! Downloads and runs code · install",
+     "c": "wn"
+    },
+    {
+     "t": "! Runs shell commands (child_process.execSync) · install",
+     "c": "wn"
+    },
+    {
+     "t": ""
+    },
+    {
+     "t": "  MALICIOUS  100/100",
+     "c": "bad",
+     "wait": 450
+    },
+    {
+     "t": "  Do not install it.",
+     "c": "dm"
+    }
+   ]
+  },
+  {
+   "title": "checking a whole project (Vigil's own lockfile)",
+   "source": "web/package-lock.json",
+   "lines": [
+    {
+     "t": "vigil project web/ --fail-on suspicious",
+     "type": true,
+     "c": "p"
+    },
+    {
+     "t": "✓ package-lock.json  119 packages",
+     "c": "dm"
+    },
+    {
+     "t": "✓ deep-scanned the 5 riskiest",
+     "c": "dm"
+    },
+    {
+     "t": "· esbuild@0.28.2  score 30",
+     "c": "dm"
+    },
+    {
+     "t": "· fsevents@2.3.3  score 4",
+     "c": "dm"
+    },
+    {
+     "t": ""
+    },
+    {
+     "t": "  LOW  30/100",
+     "c": "ok",
+     "wait": 450
+    },
+    {
+     "t": "  No signs of malware in 119 dependencies.",
+     "c": "ok"
+    }
+   ]
+  }
+ ]
+}

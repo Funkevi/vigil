@@ -139,7 +139,7 @@ REVSHELL_RE = re.compile(r"(/dev/tcp/|bash\s+-i\s+>&|\bnc(at)?\s+(-\w+\s+)*-e\s|
 DESTRUCTIVE_RE = re.compile(r"(rm\s+-rf\s+(--no-preserve-root\s+)?(/\s|/\*|~|\$HOME|/home)|shutil\.rmtree\(\s*(os\.path\.expanduser\(\s*['\"]~|['\"]/['\"])|"
                             r"Remove-Item\s+-Recurse\s+-Force\s+C:\\|format\s+c:)", re.I)
 WORM_RE = re.compile(r"(npm\s+publish|registry\.npmjs\.org/-/npm/v1/tokens|npm\s+whoami|/-/whoami|"
-                     r"api\.github\.com/user/repos|trufflehog|shai-hulud|\bgh\s+repo\s+create|"
+                     r"trufflehog|shai-hulud|\bgh\s+repo\s+create|"
                      r"api\.github\.com/repos/[^\"']*/actions/secrets)", re.I)
 DOWNLOAD_EXEC_RE = re.compile(
     r"((curl|wget)\b[^|;&\n]*\|\s*(sudo\s+)?(ba|z|da)?sh\b|(curl|wget)\b[^|;&\n]*\|\s*(python3?|node|perl|ruby)\b|"
@@ -174,7 +174,7 @@ _HINTS: list[tuple[str, re.Pattern, tuple[str, ...]]] = [
                                 "moneroocean", "2miners", "nicehash", "hashvault", "c3pool")),
     ("IMPACT-REVSHELL", REVSHELL_RE, ("/dev/tcp", "bash -i", "nc ", "ncat", "mkfifo", "socat", "pty.spawn", "tcpclient")),
     ("IMPACT-DESTRUCTIVE", DESTRUCTIVE_RE, ("rm -rf", "rmtree", "remove-item", "format c")),
-    ("WORM-PROPAGATE", WORM_RE, ("npm publish", "/-/npm/v1/tokens", "whoami", "user/repos", "trufflehog", "shai-hulud",
+    ("WORM-PROPAGATE", WORM_RE, ("npm publish", "/-/npm/v1/tokens", "whoami", "trufflehog", "shai-hulud",
                                  "gh repo", "actions/secrets")),
     ("NET-DOWNLOAD-EXEC", DOWNLOAD_EXEC_RE, ("curl", "wget", "iex", "downloadstring")),
 ]
@@ -207,6 +207,13 @@ def _browser_noise(s: str) -> bool:
     module name in a lookup table ("win32crypt": "types-pywin32")."""
     t = s.strip()
     if re.fullmatch(r"win32crypt\w*", t):
+        return True
+    # the public OAuth endpoint a "Sign in with Discord" button uses, not a stolen client token
+    if re.fullmatch(r"https://(?:\w+\.)?discord(?:app)?\.com/api(?:/v\d+)?/oauth2/(?:token|authorize|token/revoke)", t):
+        return True
+    # prose ("Token verifier for Discord OAuth tokens."): no path, no real token, nothing a stealer reads
+    if len(t.split()) >= 4 and not re.search(r"[/\\]", t) and not _BROWSER_DATA.search(t) \
+            and not _DISCORD_TOKEN_RE.search(t) and not re.search(r"CryptUnprotectData|browser_cookie3|leveldb", t, re.I):
         return True
     return bool(re.search(r"\.exe\b|[/\\]Application[/\\]|\.app[/\\]Contents", t)) and not _BROWSER_DATA.search(t)
 

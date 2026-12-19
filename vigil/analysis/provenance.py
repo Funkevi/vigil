@@ -292,13 +292,33 @@ async def verify_pypi(meta: PackageMeta, arts: list[Artifact]) -> ProvenanceResu
     return res
 
 
+async def _same_github_repo(a: str | None, b: str | None) -> bool:
+    """Were these two github.com/owner/name repos renamed or transferred into one another? GitHub keeps the
+    numeric repository id across renames and transfers (and redirects the old name); a fork has its own id."""
+    ids = []
+    for r in (a, b):
+        if not r or not r.startswith("github.com/") or len(r.split("/")) < 3:
+            return False
+        owner, name = r.split("/")[1:3]
+        try:
+            ids.append((await http.get_json(f"https://api.github.com/repos/{owner}/{name}")).get("id"))
+        except Exception:
+            return False
+    return ids[0] is not None and ids[0] == ids[1]
+
+
 async def verify(meta: PackageMeta | None, arts: list[Artifact]) -> ProvenanceResult:
     if meta is None or not arts:
         return ProvenanceResult(status="unsupported", summary="Provenance needs registry metadata (not available for uploaded files).")
     try:
-        if meta.ecosystem == "npm":
-            return await verify_npm(meta, arts[0])
-        return await verify_pypi(meta, arts)
+        res = await (verify_npm(meta, arts[0]) if meta.ecosystem == "npm" else verify_pypi(meta, arts))
+        if res.status == "verified" and res.repo_matches_metadata is False:
+            claimed = _norm_repo(meta.repository) if meta else None
+            built = _norm_repo(res.source_repo)
+            if await _same_github_repo(claimed, built):
+                res.repo_matches_metadata = True
+                res.details.append(f"{claimed} and {built} are the same GitHub repository (renamed or transferred)")
+        return res
     except http.RegistryError as e:
         return ProvenanceResult(status="error", summary=f"Could not fetch provenance: {e}"[:200])
     except Exception as e:  # never let provenance break a scan

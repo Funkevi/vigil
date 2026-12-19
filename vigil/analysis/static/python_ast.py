@@ -152,7 +152,7 @@ class PythonAnalyzer:
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                tree = ast.parse(self.src)
+                tree = ast.parse(self.src.lstrip("\ufeff"))  # Python itself accepts a UTF-8 byte-order mark
         except (SyntaxError, ValueError, RecursionError, MemoryError):
             self.fallback()
             return
@@ -653,7 +653,9 @@ class PythonAnalyzer:
         """Regex-only scan for files that do not parse (Python 2, deliberately broken)."""
         text = self.src
         ctx = self.base_ctx
-        if re.search(r"\bexec\b|\beval\(", text) and re.search(r"b64decode|decompress|unhexlify|marshal\.loads", text):
+        # decode and execute close together (same statement or the next few lines), not merely in the same file
+        if re.search(r"\b(?:exec|eval)\s*\((?:[^\n]*\n){0,3}?[^\n]*(?:b64decode|decompress|unhexlify|marshal\.loads)"
+                     r"|(?:b64decode|decompress|unhexlify|marshal\.loads)[^\n]*(?:\n[^\n]*){0,3}?\b(?:exec|eval)\s*\(", text):
             self.col.hit("OBF-EXEC-DECODED", ctx, self.path, None, None, 0.7, detail="unparseable file")
         if re.search(r"\bos\.system\(|\bsubprocess\.|\bos\.popen\(", text):
             self.col.hit("EXEC-SHELL", ctx, self.path, None, None, 0.6, detail="unparseable file")

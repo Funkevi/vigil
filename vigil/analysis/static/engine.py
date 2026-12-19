@@ -27,7 +27,7 @@ CTX_RANK = {"install": 4, "startup": 4, "import": 3, "runtime": 1, "dormant": 0}
 SKIP_DIRS = re.compile(r"(^|/)(node_modules|\.git)/")
 LAUNCH_RE = re.compile(r"\b(spawn|spawnSync|fork|execFile|execFileSync|exec|execSync)\s*\(|new\s+Worker\s*\(")
 DORMANT_RE = re.compile(r"(^|/)(tests?|testing|__tests__|spec|docs?|examples?|samples?|benchmarks?|bench|ci|\.github|"
-                        r"\.circleci|tools|scripts|vendored-[^/]+|third_party|thirdparty|vendor|fixtures?|demo|site)/", re.I)
+                        r"\.circleci|tools|scripts|vendored-[^/]+|_vendored|third_party|thirdparty|vendor|fixtures?|demo|site)/", re.I)
 
 
 @dataclass

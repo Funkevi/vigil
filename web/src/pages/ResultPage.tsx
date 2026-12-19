@@ -51,7 +51,7 @@ function PackageReport({ r, sys }: { r: ScanResult; sys: SystemInfo | null }) {
   const tabs: [string, string, number | null, boolean][] = [
     ["overview", "Overview", null, false],
     ["findings", "Findings", r.findings.length, hot > 0],
-    ["sandbox", "Sandbox", dyn.status === "completed" ? dyn.honeytoken_hits.length + dyn.processes.length : null, dyn.honeytoken_hits.length > 0],
+    ["sandbox", "Sandbox", dyn.status === "completed" ? dyn.honeytoken_hits.length + dyn.processes.filter((p) => !HARNESS.test(p.argv.join(" "))).length || null : null, dyn.honeytoken_hits.length > 0],
     ["provenance", "Provenance", null, r.provenance.status === "failed"],
     ["code", "Code", r.decoded_payloads.length || null, r.decoded_payloads.length > 0],
     ["deps", "Dependencies", r.dependencies.length, r.dependencies.some((d) => d.flags.length > 0)],
@@ -172,7 +172,9 @@ function Overview({ r, counts, setTab }: { r: ScanResult; counts: Record<string,
           </div>
           <hr className="hr" />
           <div className="grid g2" style={{ gap: 10 }}>
-            <Fact k="Install hooks" v={Object.keys(r.meta?.scripts || {}).filter((k) => /install|prepare/.test(k)).join(", ") || "none"} />
+            <Fact k="Install hooks" v={[...new Set([...Object.keys(r.meta?.scripts || {}).filter((k) => /install|prepare/.test(k)),
+              ...r.findings.filter((f) => f.rule.startsWith("HOOK-NPM")).map((f) => String(f.evidence.target || ""))].filter(Boolean))].join(", ")
+              || (r.findings.some((f) => f.rule.startsWith("HOOK")) ? "yes" : "none")} />
             <Fact k="Provenance" v={r.provenance.status} />
             <Fact k="Sandbox" v={r.dynamic.status === "completed" ? r.dynamic.message.slice(0, 60) : r.dynamic.status} />
             <Fact k="Dependencies" v={String(r.dependencies.length)} />

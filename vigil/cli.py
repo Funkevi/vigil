@@ -319,6 +319,7 @@ def eval_cmd(malicious: Optional[Path] = typer.Option(None, help="Folder of pass
              benign_skip: int = typer.Option(0, help="Skip this many of the most popular first (for a fresh held-out set)"),
              limit: Optional[int] = typer.Option(None, help="At most this many malicious samples per ecosystem"),
              concurrency: int = typer.Option(4),
+             timeout: float = typer.Option(180, help="Seconds per package before it counts as an error"),
              out_path: Path = typer.Option(Path("eval/results/latest.json"), "--out"),
              cache: Path = typer.Option(Path("eval/results/cache.jsonl"), help="Per-package results; reruns resume from it"),
              source: list[str] = typer.Option([], help="Describe where the samples came from (shown in the report)")) -> None:
@@ -334,7 +335,7 @@ def eval_cmd(malicious: Optional[Path] = typer.Option(None, help="Folder of pass
             mark = "[red]err[/]" if s.error else f"{s.score:>3}"
             bar.update(task, completed=done, total=total, last=f"{mark} {'MAL' if s.label else 'ok '} {s.ecosystem}:{s.name}"[:70])
 
-        res = asyncio.run(run_eval(malicious_dir=malicious, benign_per_eco=benign, malicious_per_eco=limit,
+        res = asyncio.run(run_eval(malicious_dir=malicious, benign_per_eco=benign, malicious_per_eco=limit, timeout=timeout,
                                    concurrency=concurrency, cache_path=cache, progress=tick, benign_skip=benign_skip,
                                    sources_note=source or (["DataDog malicious-software-packages-dataset"] if malicious else [])
                                    + [f"{'top' if not benign_skip else f'popularity ranks {benign_skip + 1}-{benign_skip + benign} of the'} {benign if not benign_skip else 'most-downloaded'} packages per ecosystem (benign)"]))

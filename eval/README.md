@@ -22,3 +22,17 @@ vigil eval --malicious eval/data/malicious --benign 150 --benign-skip 150
 
 Results go to `eval/results/latest.json` (shown on the web app's Accuracy page); per-package results are cached in
 `eval/results/cache.jsonl` so interrupted runs resume.
+
+## Latest results (December 2026)
+
+| | |
+|---|---|
+| Malware recall (596 DataDog samples, no threat intel) | **78.4%** (467 / 596) |
+| False alarms, ranks 301–450, blind held-out scan | **2.0%** (6 / 296) |
+| False alarms, ranks 301–450 after fixing those | 0.3% (1 / 299), tuned |
+| False alarms, ranks 151–300 | 0.3% (1 / 299), tuned |
+| Recall with OSV malware reports | 95.6% |
+
+Files: `results/latest.json`, `results/fresh-benign-301-450.json` (blind scan, before fixes),
+`results/fresh-benign-301-450-tuned.json`, `results/tuning-benign.json`. Per-package caches (`cache-*.jsonl`) are
+git-ignored. The held-out benign sets were made with `--benign-skip 150` and `--benign-skip 300`.
