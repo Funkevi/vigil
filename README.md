@@ -104,6 +104,11 @@ Most supply-chain scanners either match names against a blocklist or grep for sc
 
 ## Architecture
 
+<p align="center"><img src="docs/architecture.svg" width="100%" alt="Vigil architecture: clients, FastAPI server, scan engine (registry, static, name, intel, provenance, scoring, SBOM) and the gVisor sandbox with honeytokens and a sinkhole" /></p>
+
+<details>
+<summary>Same diagram as Mermaid source</summary>
+
 ```mermaid
 flowchart LR
     subgraph Clients
@@ -148,6 +153,8 @@ flowchart LR
     SCORE --> SBOM
     SCORE --> API
 ```
+
+</details>
 
 A scan downloads the artifact (hash checked against the registry), unpacks it **in memory** with size, ratio and path
 limits, and runs the analyses in parallel. Package code never executes on the host: only inside the sandbox, and only

@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" width="1200" height="640" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b0a14"/><stop offset="1" stop-color="#12101f"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#a78bfa"/>
+    </marker>
+    <marker id="arrc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#22d3ee"/>
+    </marker>
+    <style>
+      .grp{fill:#15132a;stroke:#2e2a4f;stroke-width:1.5}
+      .box{fill:#1c1936;stroke:#3b3566;stroke-width:1.2}
+      .hot{fill:#1d1730;stroke:#f472b6;stroke-width:1.2}
+      .gt{fill:#c4b5fd;font-size:13px;font-weight:700;letter-spacing:1.5px}
+      .t{fill:#f1f0ff;font-size:15px;font-weight:600}
+      .s{fill:#a3a1c2;font-size:12px}
+      .ln{stroke:#a78bfa;stroke-width:1.6;fill:none}
+      .lc{stroke:#22d3ee;stroke-width:1.6;fill:none;stroke-dasharray:5 4}
+    </style>
+  </defs>
+  <rect width="1200" height="640" rx="18" fill="url(#bg)"/>
+  <rect x="0" y="0" width="1200" height="4" fill="url(#accent)"/>
+  <text x="40" y="46" fill="#f1f0ff" font-size="22" font-weight="700">Vigil architecture</text>
+  <text x="40" y="70" class="s">Package code never runs on the host: only inside the gVisor sandbox, and only when dynamic analysis is requested.</text>
+
+  <!-- Clients -->
+  <rect x="30" y="100" width="200" height="380" rx="14" class="grp"/>
+  <text x="50" y="128" class="gt">CLIENTS</text>
+  <rect x="48" y="146" width="164" height="70" rx="10" class="box"/>
+  <text x="62" y="176" class="t">Web app</text><text x="62" y="198" class="s">React 19 · Vite · 8 themes</text>
+  <rect x="48" y="232" width="164" height="70" rx="10" class="box"/>
+  <text x="62" y="262" class="t">CLI</text><text x="62" y="284" class="s">Typer · Rich · exit codes</text>
+  <rect x="48" y="318" width="164" height="70" rx="10" class="box"/>
+  <text x="62" y="348" class="t">GitHub Action</text><text x="62" y="370" class="s">SARIF → code scanning</text>
+  <rect x="48" y="404" width="164" height="60" rx="10" class="box"/>
+  <text x="62" y="430" class="t">REST API</text><text x="62" y="450" class="s">OpenAPI docs</text>
+
+  <!-- Server -->
+  <rect x="270" y="100" width="210" height="380" rx="14" class="grp"/>
+  <text x="290" y="128" class="gt">SERVER</text>
+  <rect x="288" y="146" width="174" height="80" rx="10" class="box"/>
+  <text x="302" y="176" class="t">FastAPI</text><text x="302" y="198" class="s">token auth · rate limits</text><text x="302" y="216" class="s">live progress over SSE</text>
+  <rect x="288" y="242" width="174" height="70" rx="10" class="box"/>
+  <text x="302" y="272" class="t">Job runner</text><text x="302" y="294" class="s">async, parallel stages</text>
+  <rect x="288" y="328" width="174" height="70" rx="10" class="box"/>
+  <text x="302" y="358" class="t">SQLite</text><text x="302" y="380" class="s">history · result cache</text>
+  <rect x="288" y="414" width="174" height="50" rx="10" class="box"/>
+  <text x="302" y="444" class="s">JSON · Markdown · SARIF</text>
+
+  <!-- Engine -->
+  <rect x="520" y="100" width="410" height="510" rx="14" class="grp"/>
+  <text x="540" y="128" class="gt">SCAN ENGINE (PYTHON)</text>
+  <rect x="538" y="146" width="374" height="60" rx="10" class="box"/>
+  <text x="552" y="172" class="t">Registry clients · npm · PyPI</text><text x="552" y="193" class="s">hash-checked download · in-memory unpack with safety limits</text>
+  <rect x="538" y="222" width="182" height="104" rx="10" class="hot"/>
+  <text x="552" y="248" class="t">Static analysis</text>
+  <text x="552" y="270" class="s">Python ast · tree-sitter JS</text><text x="552" y="288" class="s">taint · decoding · install</text><text x="552" y="306" class="s">context · correlation</text>
+  <rect x="730" y="222" width="182" height="104" rx="10" class="box"/>
+  <text x="744" y="248" class="t">Name analysis</text>
+  <text x="744" y="270" class="s">typosquats vs top 10k</text><text x="744" y="288" class="s">dependency confusion</text><text x="744" y="306" class="s">scope squatting</text>
+  <rect x="538" y="342" width="182" height="88" rx="10" class="box"/>
+  <text x="552" y="368" class="t">Threat intel</text>
+  <text x="552" y="390" class="s">OSV / OpenSSF MAL-</text><text x="552" y="408" class="s">IOC list · reputation</text>
+  <rect x="730" y="342" width="182" height="88" rx="10" class="box"/>
+  <text x="744" y="368" class="t">Provenance</text>
+  <text x="744" y="390" class="s">Sigstore · SLSA · PEP 740</text><text x="744" y="408" class="s">repo match by GitHub id</text>
+  <rect x="538" y="446" width="374" height="64" rx="10" class="box" style="stroke:#8b5cf6"/>
+  <text x="552" y="472" class="t">Scoring</text><text x="552" y="494" class="s">kill-chain · context-weighted severity · noisy-OR · story</text>
+  <rect x="538" y="526" width="374" height="64" rx="10" class="box"/>
+  <text x="552" y="552" class="t">SBOM</text><text x="552" y="574" class="s">CycloneDX 1.6 · SPDX 2.3 · 8 lockfile formats</text>
+
+  <!-- Sandbox -->
+  <rect x="970" y="100" width="200" height="510" rx="14" class="grp" style="stroke:#22d3ee"/>
+  <text x="990" y="128" class="gt" style="fill:#67e8f9">SANDBOX · gVisor</text>
+  <rect x="988" y="146" width="164" height="80" rx="10" class="box"/>
+  <text x="1002" y="174" class="t">Stage A</text><text x="1002" y="196" class="s">fetch dependencies</text><text x="1002" y="214" class="s">scripts off</text>
+  <rect x="988" y="242" width="164" height="98" rx="10" class="box"/>
+  <text x="1002" y="270" class="t">Stage B</text><text x="1002" y="292" class="s">install + import</text><text x="1002" y="310" class="s">network off · strace</text><text x="1002" y="328" class="s">filesystem diff</text>
+  <rect x="988" y="356" width="164" height="80" rx="10" class="hot"/>
+  <text x="1002" y="384" class="t">Honeytokens</text><text x="1002" y="406" class="s">fake AWS / GitHub /</text><text x="1002" y="424" class="s">npm tokens, SSH keys</text>
+  <rect x="988" y="452" width="164" height="98" rx="10" class="box"/>
+  <text x="1002" y="480" class="t">Sinkhole</text><text x="1002" y="502" class="s">fake DNS · HTTP · TLS</text><text x="1002" y="520" class="s">records every byte</text><text x="1002" y="538" class="s">that tries to leave</text>
+
+  <!-- arrows -->
+  <path d="M212 181 H288" class="ln" marker-end="url(#arr)"/>
+  <path d="M212 267 H250 V277 H288" class="ln" marker-end="url(#arr)"/>
+  <path d="M212 353 H250 V277" class="ln"/>
+  <path d="M375 226 V242" class="ln" marker-end="url(#arr)"/>
+  <path d="M375 312 V328" class="ln" marker-end="url(#arr)"/>
+  <path d="M462 277 H500 V176 H538" class="ln" marker-end="url(#arr)"/>
+  <path d="M725 206 V222" class="ln" marker-end="url(#arr)"/>
+  <path d="M725 326 V342" class="ln"/>
+  <path d="M725 430 V446" class="ln" marker-end="url(#arr)"/>
+  <path d="M725 510 V526" class="ln" marker-end="url(#arr)"/>
+  <path d="M538 478 H500 V300 H462" class="ln" marker-end="url(#arr)"/>
+  <path d="M912 176 H950 V186 H988" class="lc" marker-end="url(#arrc)"/>
+  <path d="M1070 226 V242" class="lc" marker-end="url(#arrc)"/>
+  <path d="M1070 356 V340" class="lc" marker-end="url(#arrc)"/>
+  <path d="M1152 300 H1162 V500 H1152" class="lc" marker-end="url(#arrc)"/>
+  <path d="M988 300 H950 V478 H912" class="lc" marker-end="url(#arrc)"/>
+  <text x="918" y="208" class="s" style="fill:#67e8f9">dynamic</text>
+  <text x="916" y="498" class="s" style="fill:#67e8f9">events</text>
+</svg>
