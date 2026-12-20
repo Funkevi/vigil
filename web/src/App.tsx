@@ -24,10 +24,17 @@ function Shell() {
   const [menu, setMenu] = useState(false);
   const [needToken, setNeedToken] = useState(false);
   useEffect(() => {
-    api.system().then((s) => { setSys(s); if (s.auth_required && !getToken()) setNeedToken(true); }).catch(() => {});
+    let timer = 0, tries = 0;
+    const load = () => api.system().then((s) => {
+      setSys(s);
+      if (s.auth_required && !getToken()) setNeedToken(true);
+      // a sandbox that is still starting (e.g. Docker booting in WSL) is re-checked for a few minutes
+      if (!(s.sandbox.available && s.sandbox.image_ready) && ++tries < 16) timer = window.setTimeout(load, 15000);
+    }).catch(() => {});
+    load();
     const on = () => setNeedToken(true);
     window.addEventListener("vigil:auth", on);
-    return () => window.removeEventListener("vigil:auth", on);
+    return () => { window.removeEventListener("vigil:auth", on); window.clearTimeout(timer); };
   }, []);
 
   let page = <NotFound />;

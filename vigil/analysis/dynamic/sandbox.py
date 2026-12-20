@@ -66,7 +66,7 @@ _status_cache: tuple[float, dict] | None = None
 async def status(refresh: bool = False) -> dict:
     """Is dynamic analysis available, and with which runtime?"""
     global _status_cache
-    if _status_cache and not refresh and time.monotonic() - _status_cache[0] < 60:
+    if _status_cache and not refresh and time.monotonic() - _status_cache[0] < (60 if _status_cache[1].get("available") else 10):
         return _status_cache[1]
     mode = settings.sandbox.lower()
     st = {"available": False, "backend": None, "image": settings.sandbox_image, "image_ready": False, "message": ""}

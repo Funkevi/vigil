@@ -168,7 +168,7 @@ when you ask for dynamic analysis.
 [How it works](#how-it-works) · [Features](#features) · [Web app](#the-web-app) · [CLI and CI](#cli-and-ci) ·
 [Tech stack](#tech-stack) · [Sandbox](#sandbox-design) · [Provenance](#provenance-sigstore-and-slsa) ·
 [SBOM](#sbom) · [Scoring](#risk-scoring) · [Evaluation](#evaluation-precision-and-recall) ·
-[Getting started](#getting-started) · [Deployment](#deployment) · [API](#api) · [Layout](#project-layout) ·
+[Getting started](#getting-started) · [Windows app](#windows-desktop-app) · [Deployment](#deployment) · [API](#api) · [Layout](#project-layout) ·
 [Security](#security-of-vigil-itself) · [Limitations](#limitations) · [Roadmap](#roadmap)
 
 ---
@@ -486,6 +486,23 @@ pip install -e .
 cd web && npm install && npm run build && cd ..
 vigil serve
 # open http://localhost:8000
+```
+
+### Windows desktop app
+
+Vigil also ships as a Windows app: a `Vigil` folder with `Vigil.exe` (about 71 MB, 34 MB zipped, no Python needed).
+
+* **Double-click `Vigil.exe`.** It starts a private local server on a random port and opens Vigil in its own window
+  (Microsoft Edge in app mode with a separate profile). Closing the window shuts everything down.
+* **The same exe is the CLI:** `.\Vigil.exe scan npm:lodahs`, `.\Vigil.exe project package-lock.json`, `.\Vigil.exe --help`.
+* **Portable:** history, caches and the window profile live in `VigilData\` next to the exe; nothing is installed.
+* **Sandbox:** uses Docker on the PATH, or Docker inside a WSL distro (`VigilLab` is picked up automatically, or set
+  `VIGIL_WSL_DISTRO`). A stopped distro is started in the background when the app opens.
+
+Build it yourself (output in `dist\`, caches in `.build-cache\`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\build_exe.ps1
 ```
 
 Enable the sandbox on Linux:

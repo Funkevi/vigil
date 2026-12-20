@@ -22,3 +22,4 @@ dist/
 eval/results/cache.jsonl
 eval/results/cache-*.jsonl
 .claude/
+.build-cache/
